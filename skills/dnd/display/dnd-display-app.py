@@ -397,6 +397,22 @@ def _staged_snapshot() -> dict:
     return {k: {"text": v["text"], "ready": v["ready"]} for k, v in _staged.items()}
 
 
+def _complete_groups(groups: list, staged: dict) -> list:
+    """The staged characters whose whole group (split.py) has written and is ready.
+
+    A group counts only when every one of its members has a ready action; the
+    names come back as they are keyed in `staged`, groups in order.
+    """
+    by_lower = {k.lower(): k for k in staged}
+    out = []
+    for grp in groups or []:
+        members = [str(m).lower() for m in (grp.get("members") or []) if str(m).strip()]
+        if not members or not all(m in by_lower and staged[by_lower[m]].get("ready") for m in members):
+            continue
+        out += [by_lower[m] for m in members if by_lower[m] not in out]
+    return out
+
+
 def _check_auto_trigger() -> None:
     """Move staged-and-ready actions into the DM-gated queue file (.input_queue).
 
@@ -404,6 +420,9 @@ def _check_auto_trigger() -> None:
     time the DM presses Enter (or Claude explicitly triggers via .input_trigger).
     This gives the DM control over when player actions enter Claude's context.
     """
+    # A split party (split.py): each group plays its own scene, so a group whose
+    # players have all written goes on without waiting for the other groups.
+    groups = _party_split() if _autorun_threshold is None else []
     with _staged_lock:
         if not _staged:
             return
@@ -417,24 +436,36 @@ def _check_auto_trigger() -> None:
         else:
             threshold = 1 if _in_combat() else _expected_count
         enough          = len(_staged) >= threshold or everybody_ready
-        if not (all_ready and enough):
-            return
-        char_names = list(_staged.keys())
-        lines      = [f'[{c}]: {e["text"]}' for c, e in _staged.items()]
-        content    = "\n".join(lines)
-        _staged.clear()
+        if all_ready and enough:
+            release = list(_staged.keys())
+        else:
+            release = _complete_groups(groups, _staged)
+            if not release:
+                return
+        char_names = release
+        content    = "\n".join(f'[{c}]: {_staged[c]["text"]}' for c in release)
+        for c in release:
+            _staged.pop(c, None)
+        left = _staged_snapshot()
 
+    # Append: a queue the wait has not taken yet must not be overwritten.
     try:
+        old = ""
+        if os.path.exists(QUEUE_FILE):
+            with open(QUEUE_FILE, encoding="utf-8") as f:
+                old = f.read().strip()
         with open(QUEUE_FILE, "w", encoding="utf-8") as f:
-            f.write(content)
+            f.write(old + "\n" + content if old else content)
     except Exception:
         char_names = []
 
     if char_names:
         with _queue_status_lock:
-            _queue_status.clear()
-            _queue_status.extend(char_names)
-    _broadcast({"staged_inputs": {}, "queue_status": list(char_names)})
+            if not old:
+                _queue_status.clear()
+            _queue_status.extend(c for c in char_names if c not in _queue_status)
+            char_names = list(_queue_status)
+    _broadcast({"staged_inputs": left, "queue_status": list(char_names)})
 
 
 def _token_ok() -> bool:
