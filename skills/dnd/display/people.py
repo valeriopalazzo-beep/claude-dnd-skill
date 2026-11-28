@@ -146,12 +146,24 @@ def _one_of(value: str, table: tuple, aliases: dict, what: str, empty: str = "")
 # ─── Operations ───────────────────────────────────────────────────────────────
 
 def meet(people: list, name: str, role: str = "", where: str = "", attitude: str = "", faction: str = "",
-         look: str = "", place: str = "") -> tuple:
-    """A meeting. Returns (page, True if it is a new one). Meeting again updates where they were seen."""
-    try:
-        page = find(people, name)
-    except PeopleError:
-        page = None
+         look: str = "", place: str = "", new: bool = False) -> tuple:
+    """A meeting. Returns (page, True if it is a new one). Meeting again updates where they were seen.
+
+    The exact name meets a page again; a part of a name ("oderico") does too, but only to say
+    where they were seen. A part of a name given with who they are (role, look, faction, place)
+    is refused: "Ulf" --role "cavaliere" is most likely someone new, not «Arne e Ulf», and meeting
+    again would rewrite that page. The full name meets the old page, `new=True` writes a new one."""
+    want = _key(name)
+    page = next((p for p in people if _key(p["name"]) == want), None)
+    if page is None and want and not new:
+        near = [p for p in people if want in _key(p["name"])]
+        if near and any(_clean(v, 200) for v in (role, look, faction, place)):
+            raise PeopleError(f"{name!r} is only a part of the name of " + ", ".join(p["name"] for p in near) +
+                              ": give the full name to meet them again, or add --new for another person")
+        if len(near) == 1:
+            page = near[0]
+        elif near:
+            raise PeopleError(f"{name!r} matches several people: " + ", ".join(p["name"] for p in near))
     if page:
         if _clean(where, LIMITS["seen"]):
             page["seen"] = _clean(where, LIMITS["seen"])
@@ -360,6 +372,8 @@ def main(argv: list | None = None) -> int:
     p.add_argument("--status", default="", help=", ".join(STATUSES) + " (a prisoner met in a cage, a body found dead)")
     p.add_argument("--place", default="", help="the town, region or place the panel files them under")
     p.add_argument("--quest", action="append", default=[], help="a quest they are part of (repeatable)")
+    p.add_argument("--new", action="store_true",
+                   help="a different person, even if the name is a part of someone else's (Ulf, with «Arne e Ulf» known)")
     for cmd, arg, what in (("learn", "fact", "the party finds something out about them"),
                            ("said", "words", "something they told the party"),
                            ("seen", "place", "where the party last saw them")):
@@ -416,7 +430,8 @@ def main(argv: list | None = None) -> int:
             return 0
         if args.cmd == "meet":
             linked = [_quest(quests, q) for q in args.quest]
-            page, fresh = meet(people, args.name, args.role, args.where, args.attitude, args.faction, args.look, args.place)
+            page, fresh = meet(people, args.name, args.role, args.where, args.attitude, args.faction, args.look, args.place,
+                               new=args.new)
             if not fresh:
                 change(page, args.attitude or None, None, role=args.role or None, faction=args.faction or None,
                        look=args.look or None, place=args.place or None)

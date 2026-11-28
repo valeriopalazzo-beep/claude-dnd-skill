@@ -452,3 +452,21 @@ class GroupTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PartOfANameTests(unittest.TestCase):
+    """s19: `meet "Ulf" --role …` rewrote the page of «Arne e Ulf»."""
+
+    def test_a_part_of_a_name_with_who_they_are_is_refused(self):
+        rows = []
+        pp.meet(rows, "Arne e Ulf", role="liberati dalle gabbie")
+        with self.assertRaises(pp.PeopleError):
+            pp.meet(rows, "Ulf", role="cavaliere di Hrossvik", look="barba rossa")
+        self.assertEqual((rows[0]["role"], len(rows)), ("liberati dalle gabbie", 1))
+
+    def test_new_writes_a_page_of_its_own(self):
+        rows = []
+        pp.meet(rows, "Arne e Ulf", role="liberati dalle gabbie")
+        page, fresh = pp.meet(rows, "Ulf", role="cavaliere di Hrossvik", new=True)
+        self.assertTrue(fresh)
+        self.assertEqual((page["name"], rows[0]["role"], len(rows)), ("Ulf", "liberati dalle gabbie", 2))
