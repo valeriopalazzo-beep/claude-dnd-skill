@@ -301,3 +301,22 @@ class PageTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PartOfANameTests(unittest.TestCase):
+    """s19: `meet "wolf" --count 7` (Lupo) landed on «Lupo invernale» (winter wolf)."""
+
+    WOLF = {"name": "Wolf", "index": "wolf", "cr": 0.25, "ac": 13, "hp": 11, "speed": "walk 40 ft.",
+            "type": "beast", "size": "Medium", "_i18n": {"it": {"name": "Lupo"}}}
+    WINTER = {"name": "Winter Wolf", "index": "winter-wolf", "cr": 3, "ac": 13, "hp": 75, "speed": "walk 50 ft.",
+              "type": "monstrosity", "size": "Large", "_i18n": {"it": {"name": "Lupo invernale"}}}
+
+    def test_a_creature_whose_name_is_part_of_another_gets_its_own_page(self):
+        pages = []
+        big, _ = bs.meet(pages, "winter wolf", record=self.WINTER, lang="it")
+        small, fresh = bs.meet(pages, "wolf", record=self.WOLF, lang="it", count=7)
+        self.assertTrue(fresh)
+        self.assertEqual((small["name"], small["met"], big["met"], len(pages)), ("Lupo", 7, 1, 2))
+        again, fresh = bs.meet(pages, "wolf", record=self.WOLF, lang="it")
+        self.assertFalse(fresh)
+        self.assertIs(again, small)

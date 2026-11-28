@@ -159,13 +159,20 @@ def meet(creatures: list, query: str, alias: str = "", count: int = 1, record: d
     """A sighting. Returns (entry, True if it is a new page)."""
     if count < 1:
         raise BestiaryError("how many? (a positive number)")
-    try:
-        entry = find(creatures, alias or query)
-    except BestiaryError:
+    # Only an exact name, or the same SRD block, meets a page again: "wolf" (Lupo) must not
+    # land on "Lupo invernale" (winter wolf) because its name is a part of the other's.
+    wants = {_key(alias)} if alias else {_key(query), _key(_local_name(record, lang)) if record else ""}
+    wants.discard("")
+    entry = next((c for c in creatures if wants & {_key(c["name"]), _key(c.get("srd_name", ""))}), None)
+    if entry is None and not alias:
         # a creature with a name of its own (--as) gets its own page, even when another
         # creature played with the same SRD block already has one
-        entry = None if alias else next(
-            (c for c in creatures if record and c.get("index") == record.get("index")), None)
+        entry = next((c for c in creatures if record and c.get("index") == record.get("index")), None)
+    if entry is None and not alias and record is None:
+        try:                          # a creature of the DM's own, met again by a part of its name
+            entry = find(creatures, query)
+        except BestiaryError:
+            entry = None
     if entry:
         entry["met"] = int(entry.get("met", 0)) + count
         if record and not entry.get("index"):
