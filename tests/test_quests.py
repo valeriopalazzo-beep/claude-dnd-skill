@@ -186,12 +186,45 @@ class CommandTests(unittest.TestCase):
         self.assertEqual((self.saved()[0]["status"], self.events[-1]["what"]), ("active", "updated"))
         self.run_qs("fail", "veglia")
         self.assertEqual(self.events[-1]["what"], "failed")
-        code, out = self.run_qs("list")
+        code, out = self.run_qs("list", "--all")
         self.assertIn("[failed] La veglia — 1/2 objectives, 2 clue(s)", out)
         self.assertIn("[x] Vegliare una notte", self.run_qs("show", "veglia")[1])
         self.assertEqual(self.run_qs("drop", "veglia", "--clue", "ausgar")[0], 0)
         self.assertEqual(self.run_qs("remove", "veglia")[0], 0)
         self.assertEqual(self.saved(), [])
+
+    def closed(self, campaign="prova"):
+        return qs.load(str(self.root / "campaigns" / campaign / "quests-done.json"))
+
+    def test_a_closed_quest_leaves_the_panel_for_the_record(self):
+        self.run_qs("add", "La veglia", "--objective", "Vegliare")
+        self.run_qs("add", "Il cantiere")
+        self.assertEqual(self.run_qs("resolve", "veglia")[0], 0)
+        self.assertEqual([q["name"] for q in self.saved()], ["Il cantiere"])
+        self.assertEqual([(q["name"], q["status"]) for q in self.closed()], [("La veglia", "resolved")])
+        out = self.run_qs("list")[1]
+        self.assertNotIn("La veglia", out.splitlines()[0])
+        self.assertIn("1 closed quest(s) in quests-done.json", out)
+        self.assertIn("Vegliare", self.run_qs("show", "veglia")[1])   # still found
+        self.assertEqual(self.run_qs("reopen", "veglia")[0], 0)
+        self.assertEqual([q["name"] for q in self.saved()], ["Il cantiere", "La veglia"])
+        self.assertEqual(self.closed(), [])
+        self.run_qs("fail", "cantiere")
+        self.assertEqual(self.run_qs("remove", "cantiere")[0], 0)
+        self.assertEqual((self.closed(), [q["name"] for q in self.saved()]), ([], ["La veglia"]))
+
+    def test_prune_moves_the_quests_closed_before(self):
+        path = self.root / "campaigns" / "prova" / "quests.json"
+        rows = []
+        qs.add(rows, "Vecchia", status="resolved")
+        qs.add(rows, "Aperta")
+        qs.add(rows, "Persa", status="failed")
+        qs.save(str(path), rows)
+        code, out = self.run_qs("prune")
+        self.assertEqual(code, 0, out)
+        self.assertEqual([q["name"] for q in self.saved()], ["Aperta"])
+        self.assertEqual([q["name"] for q in self.closed()], ["Vecchia", "Persa"])
+        self.assertIn("nothing to move", self.run_qs("prune")[1])
 
     def test_a_mistake_changes_nothing(self):
         self.run_qs("add", "La veglia", "--objective", "Vegliare")
@@ -220,7 +253,8 @@ class CommandTests(unittest.TestCase):
         code, out = self.run_qs("import")
         self.assertEqual(code, 0, out)
         self.assertIn("+ Il rogo", out)
-        self.assertEqual([q["name"] for q in self.saved()], ["Il rogo", "L'oro"])
+        self.assertEqual([q["name"] for q in self.saved()], ["Il rogo"])
+        self.assertEqual([q["name"] for q in self.closed()], ["L'oro"])        # resolved: straight to the record
         self.assertIn("nothing to take in", self.run_qs("import")[1])
 
     def test_it_runs_as_a_script(self):

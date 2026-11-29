@@ -16,10 +16,16 @@ one and every screen follows; load the campaign and they are back.
     quests.py drop "veglia" --objective "registri"                  # or --clue: take one away
     quests.py resolve "veglia"                                      # also: fail, reopen, threat
     quests.py remove "veglia"
-    quests.py list
+    quests.py list                    # open quests; --all adds the closed ones
+    quests.py prune                   # move every closed quest out of quests.json
     quests.py show "veglia"
     quests.py push                    # send the list to the display again (after a --clear)
     quests.py import                  # take in the quests the display holds (pushed by hand before)
+
+A quest that ends (resolved or failed) leaves quests.json for
+quests-done.json at once: the panel and the list keep only what is still
+open, and the closed ones stay there for the record (show, reopen and
+remove still find them).
 
 Write only what the party knows: every player reads this panel. A quest can be
 named by any part of its name that means one quest only. Anything that does
@@ -78,6 +84,31 @@ def load(path: str) -> list:
         raise QuestError(f"quests.json is not valid JSON ({e})")
     rows = data.get("quests") if isinstance(data, dict) else data
     return [q for q in rows or [] if isinstance(q, dict) and q.get("name")]
+
+
+def done_path(path: str) -> str:
+    """Where the closed quests of the campaign whose quests.json is `path` are kept."""
+    return os.path.join(os.path.dirname(path), "quests-done.json")
+
+
+def split_closed(quests: list, closed: list) -> tuple:
+    """Every quest where it belongs: (still open, closed). Order is kept on both sides."""
+    both = quests + [q for q in closed if not any(q is o for o in quests)]
+    return ([q for q in both if q.get("status") in OPEN],
+            [q for q in both if q.get("status") not in OPEN])
+
+
+def find_any(quests: list, closed: list, name: str) -> dict:
+    """find() among the open quests, then among the closed ones."""
+    try:
+        return find(quests, name)
+    except QuestError:
+        if not closed:
+            raise
+    try:
+        return find(closed, name)
+    except QuestError:
+        return find(quests + closed, name)       # the error names every quest
 
 
 def save(path: str, quests: list) -> None:
@@ -349,7 +380,8 @@ def main(argv: list | None = None) -> int:
     p.add_argument("--clue", default="")
     for cmd in ("resolve", "fail", "reopen", "threat", "remove", "show"):
         sub.add_parser(cmd).add_argument("name")
-    for cmd in ("list", "push", "import"):
+    sub.add_parser("list").add_argument("--all", action="store_true", help="the closed quests too")
+    for cmd in ("push", "import", "prune"):
         sub.add_parser(cmd)
     args = ap.parse_args(argv)
 
@@ -358,14 +390,19 @@ def main(argv: list | None = None) -> int:
         camp = _campaign(args.campaign)
         path = data_path(camp)
         quests = load(path)
+        closed = load(done_path(path))
         event = None
         if args.cmd == "list":
+            shown = quests + closed if args.all else [q for q in quests if q.get("status") in OPEN]
             print("\n".join(f"[{q.get('status', 'active')}] {q['name']} — "
                             f"{sum(1 for o in q.get('objectives') or [] if o.get('done'))}/{len(q.get('objectives') or [])} "
-                            f"objectives, {len(q.get('clues') or [])} clue(s)" for q in quests) or "no quests yet")
+                            f"objectives, {len(q.get('clues') or [])} clue(s)" for q in shown) or ("no open quests" if closed or quests else "no quests yet"))
+            hidden = len(quests) + len(closed) - len(shown)
+            if hidden:
+                print(f"({hidden} closed quest(s) in quests-done.json: list --all)")
             return 0
         if args.cmd == "show":
-            print(describe(find(quests, args.name)))
+            print(describe(find_any(quests, closed, args.name)))
             return 0
         if args.cmd == "push":
             if camp != media.active_campaign():
@@ -376,6 +413,8 @@ def main(argv: list | None = None) -> int:
         if args.cmd == "import":
             if camp != media.active_campaign():
                 raise QuestError(f"{camp} is not the campaign on the display")
+            quests = quests + closed                    # a closed quest is not taken in twice
+            closed = []
             new = take_in(quests, _display_quests())
             print("\n".join("+ " + n for n in new) or "nothing to take in: every quest on the display is here already")
         elif args.cmd == "add":
@@ -401,19 +440,27 @@ def main(argv: list | None = None) -> int:
             row = mark(quest, args.text, args.cmd == "done")
             event = {"name": quest["name"], "what": "updated"}
             print(describe(quest) + "\n" + marked_line(quest, row))
+        elif args.cmd == "prune":
+            gone = [q["name"] for q in quests if q.get("status") not in OPEN]
+            print("\n".join("→ quests-done.json: " + n for n in gone) or "nothing to move: every quest here is open")
         elif args.cmd == "drop":
-            quest = find(quests, args.name)
+            quest = find_any(quests, closed, args.name)
             print("- " + drop(quest, args.objective, args.clue))
         elif args.cmd in ("resolve", "fail", "reopen", "threat"):
-            quest = find(quests, args.name)
+            quest = find_any(quests, closed, args.name)
             quest["status"] = {"resolve": "resolved", "fail": "failed", "reopen": "active", "threat": "threat"}[args.cmd]
             event = {"name": quest["name"], "what": quest["status"] if quest["status"] not in OPEN else "updated"}
             print(describe(quest))
         elif args.cmd == "remove":
-            quest = find(quests, args.name)
-            quests.remove(quest)
+            quest = find_any(quests, closed, args.name)
+            for rows in (quests, closed):
+                if any(q is quest for q in rows):
+                    rows[:] = [q for q in rows if q is not quest]
             print("- " + quest["name"])
+        quests, closed = split_closed(quests, closed)
         save(path, quests)
+        if closed or os.path.isfile(done_path(path)):
+            save(done_path(path), closed)
         if camp == media.active_campaign():
             _announce(event)
     except QuestError as e:

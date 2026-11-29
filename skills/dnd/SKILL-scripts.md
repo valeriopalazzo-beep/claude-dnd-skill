@@ -1440,13 +1440,14 @@ python3 ${CLAUDE_SKILL_DIR}/display/quests.py clue "veglia" "Stanotte ci sarà a
 python3 ${CLAUDE_SKILL_DIR}/display/quests.py drop "veglia" --objective "registri"  # or --clue
 python3 ${CLAUDE_SKILL_DIR}/display/quests.py resolve "veglia"                    # also: fail, reopen, threat
 python3 ${CLAUDE_SKILL_DIR}/display/quests.py remove "veglia"
-python3 ${CLAUDE_SKILL_DIR}/display/quests.py list
+python3 ${CLAUDE_SKILL_DIR}/display/quests.py list                                # open quests only; --all adds the closed ones
+python3 ${CLAUDE_SKILL_DIR}/display/quests.py prune                               # move every closed quest to quests-done.json
 python3 ${CLAUDE_SKILL_DIR}/display/quests.py show "veglia"
 python3 ${CLAUDE_SKILL_DIR}/display/quests.py push                                # send them again, e.g. after a --clear
 python3 ${CLAUDE_SKILL_DIR}/display/quests.py import                              # take in the quests the display is showing
 ```
 
-- Status is `active` (default), `threat`, `resolved` or `failed`. The panel lists open quests first.
+- Status is `active` (default), `threat`, `resolved` or `failed`. A quest that is resolved or failed leaves `quests.json` for `<campaign>/quests-done.json` at once: the panel and `list` show only what is still open (every screen still gets the "resolved" / "failed" notice), and `show`, `reopen` and `remove` still find a closed quest. `prune` moves the ones closed before this rule.
 - A quest, an objective or a clue can be named by any part of its text that means one only. A wrong name changes nothing. What is already there is not added twice.
 - `import` is for a campaign whose quests were pushed by hand until now: it copies the ones the display holds into the file, skipping those already there.
 - `--campaign NAME` (before the subcommand) works on another campaign; only the campaign on the display talks to the display.
