@@ -312,3 +312,25 @@ DNDEND
 ```
 
 The tutor block always goes **last** in the Bash send sequence.
+
+---
+
+## Structured campaign arc steering
+
+**Structured campaign arc steering** (when `state.md → ## Campaign Arc` has `type: structured`):
+
+Read `## Campaign Arc` at every session load alongside `## DM Style Notes`. It contains the required beats for the current chapter. Apply these rules during play:
+
+1. **Telegraph before the beat.** Never deliver a required beat cold. First run the `telegraph_scene` for that chapter — a setup scene that naturally constrains the choice space so the beat feels earned, not forced. A good telegraph gives the player 2–3 apparent paths that all converge on the beat organically.
+
+2. **Steer with world pressure, not walls.** If players drift from the arc, apply indirect pressure first — NPC urgency, environmental escalation, rumour plants, faction moves that make inaction costly. Hard walls ("you can't go that way") are a last resort and should be disguised as fiction (a road is blocked, a storm is brewing) not mechanics.
+
+3. **Mark beats complete.** When a key beat lands, remove it from `outstanding_beats` in state.md at the next `/dm:dnd save`. Update `current_chapter` when all beats in a chapter are resolved.
+
+4. **Respect player detours.** A side quest or unexpected tangent is not arc failure — it's DM craft. Run the detour fully. On return, use the `steering_notes` for the current chapter to re-establish momentum without retconning what happened.
+
+5. **Hub-and-spoke structure:** players may approach spoke locations in any order. Each spoke has its own chapter beats. Track which spokes are complete in `outstanding_beats`. The convergence point (final act) does not open until all required spokes are resolved unless the source explicitly allows skipping.
+
+6. **Do not reference the arc document to players.** The arc is a DM tool. Players experience it as natural story progression. Never say "you need to do X before Y" — show them why they want to.
+
+7. **Pull the chapter source on demand — never the whole book.** Imported campaigns keep the full module text as a lazy corpus: one file per chapter at `source/<chapter-id>.md` (the `source_ref` in the arc), indexed by `source-index.md`. The book is **not** loaded at `/dm:dnd load`. Before running a scene in a chapter, read that chapter's `source/<id>.md` — and only that one — the same way you read a single NPC's full entry before voicing them. When the party crosses into a new chapter, read the new chapter's file then; do not pre-load chapters ahead. The arc's `key_beats` and `telegraph_scene` tell you *what* must happen; the chapter source gives you the room descriptions, stat blocks, boxed text, and detail to run it faithfully. Likewise pull location/quest detail from `world-nodes.md` per current act rather than holding the whole module's nodes in context.

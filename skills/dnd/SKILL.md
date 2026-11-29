@@ -172,7 +172,7 @@ Do not fix the skill during a session. Reading code, editing, running tests and 
 
 ## Situations — read the section before you resolve
 
-Sixteen sections that only matter now and then live in `${CLAUDE_SKILL_DIR}/SKILL-situations.md`, word for word, so they are not read again at every call. **They are rules, not suggestions.** When a trigger below happens, read the whole section first (Read with offset and limit, from its heading to the next `## `; `grep -n '^## ' SKILL-situations.md` gives the lines) and only then resolve. A section once read stays valid until the next `/clear`: after a `/dm:dnd resume`, or a compaction, read it again at the next trigger. The scripts that open a situation print a `>> SKILL-situations.md -> "…"` line as a reminder; the reminder is a safety net, the trigger is yours to notice.
+Seventeen sections that only matter now and then live in `${CLAUDE_SKILL_DIR}/SKILL-situations.md`, word for word, so they are not read again at every call. **They are rules, not suggestions.** When a trigger below happens, read the whole section first (Read with offset and limit, from its heading to the next `## `; `grep -n '^## ' SKILL-situations.md` gives the lines) and only then resolve. A section once read stays valid until the next `/clear`: after a `/dm:dnd resume`, or a compaction, read it again at the next trigger. The scripts that open a situation print a `>> SKILL-situations.md -> "…"` line as a reminder; the reminder is a safety net, the trigger is yours to notice.
 
 | When this happens | Read |
 |---|---|
@@ -191,6 +191,7 @@ Sixteen sections that only matter now and then live in `${CLAUDE_SKILL_DIR}/SKIL
 | A character is exposed to a disease, a lasting poison or madness; an `[[AFFLICTION …]]` arrives | *Diseases, poisons and madness* |
 | Before the party reaches a trap you place, and when it walks up to one | *Traps* |
 | Any `map_render.py`, `map_art.py`, `image_gen.py`, `region_map.py` — a fight on a map, the party reaching a new place. **Maps and places only; every map render in its own background Bash** | *Images & Maps* |
+| `state.md → ## Campaign Arc` has `type: structured` (an imported module): at load, and before steering toward a beat | *Structured campaign arc steering* |
 | `tutor_mode: true` at load, `/dm:dnd tutor on`, the DM Help button | *Tutor Mode* |
 
 ---
@@ -236,23 +237,7 @@ Once a campaign is loaded, stay in DM mode. Interpret all player messages as in-
 
 - **Continuity micro-save (autosave).** Unless `state.md → ## Session Flags` has `autosave: off`, keep unsaved continuity near zero so a context compaction can never cost more than a turn or two. At each natural scene boundary — a location change, the end of combat, a major NPC reveal or disposition shift — and otherwise every several turns, *silently* flush the continuity anchors: update `## Live State Flags` in `state.md` and make sure recent beats are in the session tail. This is a lightweight write, **not** a full `/dm:dnd save` — do not rewrite `session-log.md`, do not narrate it, do not interrupt the scene. It is the same information a save captures, just kept current continuously instead of only at session end. If the optional autosave Stop hook is installed (`install_autosave_hook.py`), it will also prompt this flush on a turn cadence as a backstop — but do not wait for it; the scene-boundary habit is the primary mechanism.
 
-**Structured campaign arc steering** (when `state.md → ## Campaign Arc` has `type: structured`):
-
-Read `## Campaign Arc` at every session load alongside `## DM Style Notes`. It contains the required beats for the current chapter. Apply these rules during play:
-
-1. **Telegraph before the beat.** Never deliver a required beat cold. First run the `telegraph_scene` for that chapter — a setup scene that naturally constrains the choice space so the beat feels earned, not forced. A good telegraph gives the player 2–3 apparent paths that all converge on the beat organically.
-
-2. **Steer with world pressure, not walls.** If players drift from the arc, apply indirect pressure first — NPC urgency, environmental escalation, rumour plants, faction moves that make inaction costly. Hard walls ("you can't go that way") are a last resort and should be disguised as fiction (a road is blocked, a storm is brewing) not mechanics.
-
-3. **Mark beats complete.** When a key beat lands, remove it from `outstanding_beats` in state.md at the next `/dm:dnd save`. Update `current_chapter` when all beats in a chapter are resolved.
-
-4. **Respect player detours.** A side quest or unexpected tangent is not arc failure — it's DM craft. Run the detour fully. On return, use the `steering_notes` for the current chapter to re-establish momentum without retconning what happened.
-
-5. **Hub-and-spoke structure:** players may approach spoke locations in any order. Each spoke has its own chapter beats. Track which spokes are complete in `outstanding_beats`. The convergence point (final act) does not open until all required spokes are resolved unless the source explicitly allows skipping.
-
-6. **Do not reference the arc document to players.** The arc is a DM tool. Players experience it as natural story progression. Never say "you need to do X before Y" — show them why they want to.
-
-7. **Pull the chapter source on demand — never the whole book.** Imported campaigns keep the full module text as a lazy corpus: one file per chapter at `source/<chapter-id>.md` (the `source_ref` in the arc), indexed by `source-index.md`. The book is **not** loaded at `/dm:dnd load`. Before running a scene in a chapter, read that chapter's `source/<id>.md` — and only that one — the same way you read a single NPC's full entry before voicing them. When the party crosses into a new chapter, read the new chapter's file then; do not pre-load chapters ahead. The arc's `key_beats` and `telegraph_scene` tell you *what* must happen; the chapter source gives you the room descriptions, stat blocks, boxed text, and detail to run it faithfully. Likewise pull location/quest detail from `world-nodes.md` per current act rather than holding the whole module's nodes in context.
+**Structured campaign arc steering** (`type: structured`, imported modules): read *Structured campaign arc steering* in `SKILL-situations.md` (see *Situations*).
 
 **Dynamic campaign arc steering** (when `state.md → ## Campaign Arc` has `type: dynamic`):
 
