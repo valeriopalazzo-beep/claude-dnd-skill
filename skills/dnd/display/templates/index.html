@@ -12719,7 +12719,15 @@ function _beastRows(c) {
 }
 // ── end bestiary rows ──
 
+// Panels this table has switched off: their menu entries never show, their
+// toasts and cards never appear, and the DM no longer keeps them. Names:
+// 'beast' (Bestiary), 'people' (People met), 'attack' (Attacks). A page can
+// set window.DND_PANELS_OFF to another list before this script runs.
+const _PANELS_OFF = Array.isArray(window.DND_PANELS_OFF) ? window.DND_PANELS_OFF : ['beast'];
+const _panelOff = name => _PANELS_OFF.includes(name);
+
 (function _initBestiary() {
+  if (_panelOff('beast')) return;
   const modal = document.getElementById('beast-modal');
   if (!modal) return;
   const list = document.getElementById('beast-list');

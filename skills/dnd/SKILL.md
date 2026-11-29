@@ -592,12 +592,6 @@ Each faction's view of the party is a score from -10 to +10, kept with the campa
 
 ---
 
-## Bestiary
-
-The players have a Bestiary panel that fills up with what their characters learn. Open a page with `display/bestiary.py meet "<creature>"` the first time a kind of creature appears, and add to it as things are found out in play — `learn "<creature>" "note"`, `--resist` / `--immune` / `--weak`, `--stat ac|hp|…` for a real number the party has earned, `defeat` after the fight. It records what the characters know, so never write there what they have not seen. **Every kind of creature the party fights gets a page**, in the same turn the fight starts — not only the first one of the campaign. A creature of the story played with an SRD stand-in is met as `meet "<SRD creature>" --as "<its name>"`, never as `--custom`, so its numbers can be revealed; one from the Monster Manual notes or of your own takes them with `learn --set ac=… --set hp=…`. Syntax: `SKILL-scripts.md` → *Bestiary*.
-
----
-
 ## People met
 
 The players have a People panel: their own notebook of the people in the story. Open a page with `display/people.py meet "<name>" --role "<who they are>" --where "<place>" --place "<town or region>" --quest "<quest they belong to>" --look "<what they look like, one line>"` the first time the party meets someone who matters, and add to it as play goes on — `learn "<name>" "fact"` for what the characters find out, `said "<name>" "words"` for a line worth remembering, `seen` when they turn up somewhere else, `set --attitude … --status dead|prisoner|missing|gone` when things change, `rename` when a nickname gives way to a name, `link "<name>" "<quest>"` when they turn out to be part of a quest. The panel files people by `--place` and by quest, so always give the town or region (not the inn or the street) and the quest when there is one. It is what the characters know, never what `npcs.md` knows: no secret, no hidden motive, no true name before it is learned. Do it in the same turn, without being asked. Syntax: `SKILL-scripts.md` → *People met*.
