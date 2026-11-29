@@ -43,7 +43,7 @@ The eight steps, in order — each a few short lines, the whole file about two p
 **At load — review.** Read `prep.md` after `state.md` and the character sheets, and say the PCs' names to yourself: the prep is fixed in mind before the recap. The first scene after the recap is the **strong start** — adapt it if the last session's ending changed things, never skip it.
 
 **During play — use it, then let it go.**
-- Bring the secrets in wherever they fit what the characters are doing, from whatever source makes sense in the fiction. When one comes out, mark it `[x]` in `prep.md` with a few words on how (same turn, silently, like the autosave), and update the players' own panels if it gave them a lead (`quests.py clue`, `people.py learn`).
+- Bring the secrets in wherever they fit what the characters are doing, from whatever source makes sense in the fiction. When one comes out, mark it `[x]` in `prep.md` with a few words on how (same turn, silently, like the autosave), and update the players' own panels if it gave them a lead (`quests.py clue`).
 - Describe a prepared location through its three aspects, and put them on its battle map.
 - Voice a prepared NPC through their archetype; pick monsters from the list when a fight comes; place the reward where the story allows.
 - **Be ready to throw any of it away** the moment something better happens at the table. Nothing in the prep is real until it is played.

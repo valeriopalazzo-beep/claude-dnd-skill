@@ -1492,37 +1492,9 @@ Switched off at this table (2026-11-29): the display hides the panel (`_PANELS_O
 
 ## People met — `display/people.py`
 
-The party's own notebook of the people it has met: who someone is, where they met, what the characters found out and what was said to them. It starts empty. Every screen has a **People met** panel, with a search box once the list grows; a badge marks the pages that changed.
+Switched off at this table (2026-11-29): the display hides the panel and the meeting cards (`_PANELS_OFF` in `display/templates/index.html`) and the DM keeps no notebook of people. Do not run `people.py`; named NPCs live in `npcs.md` as always.
 
-```bash
-python3 ${CLAUDE_SKILL_DIR}/display/people.py meet "Padre Oderico" --role "prete di Vallombra" --where "Cappella della Luce Vigile" --look "vecchio, tonaca rattoppata, una lanterna spenta al collo"
-python3 ${CLAUDE_SKILL_DIR}/display/people.py card "oderico"            # his card on every screen again
-python3 ${CLAUDE_SKILL_DIR}/display/people.py meet "L'Incappucciato" --role "adepto della Confraternita" --attitude hostile
-python3 ${CLAUDE_SKILL_DIR}/display/people.py meet "Åsa" --role "madre di Ketil" --status prisoner   # met in a cage: status at once
-python3 ${CLAUDE_SKILL_DIR}/display/people.py learn "oderico" "Compagno di seminario di Isolda Fenn"
-python3 ${CLAUDE_SKILL_DIR}/display/people.py said "oderico" "A me risponde. A me ha sempre risposto."
-python3 ${CLAUDE_SKILL_DIR}/display/people.py seen "oderico" "Cimitero della Collina"     # where the party last saw them
-python3 ${CLAUDE_SKILL_DIR}/display/people.py set "oderico" --attitude friendly --faction "Chiesa di Morwen" --status missing
-python3 ${CLAUDE_SKILL_DIR}/display/people.py meet "Gigi" --where "Il Mantice Rotto" --place "Ferrovalle" --quest "cantiere"
-python3 ${CLAUDE_SKILL_DIR}/display/people.py set "gigi" --place "Ferrovalle"               # the heading the panel files them under
-python3 ${CLAUDE_SKILL_DIR}/display/people.py link "oderico" "rogo della strega"           # a quest they are part of; unlink takes it away
-python3 ${CLAUDE_SKILL_DIR}/display/people.py rename "incappucciato" "Nando"              # the party learns the name
-python3 ${CLAUDE_SKILL_DIR}/display/people.py drop "oderico" --fact "seminario"           # or --said
-python3 ${CLAUDE_SKILL_DIR}/display/people.py forget "nando"
-python3 ${CLAUDE_SKILL_DIR}/display/people.py list
-python3 ${CLAUDE_SKILL_DIR}/display/people.py show "oderico"
-```
-
-- `meet` opens a page; `meet` again with `--where` records where they were seen this time (the first place stays as where the party met them).
-- **Attitude** (towards the party): `ally`, `friendly`, `neutral`, `wary`, `hostile`, or `""` for unknown. **Status:** `alive` (default), `dead`, `prisoner`, `missing`, `gone`. Italian words are understood (amico, ostile, morto, prigioniero, scomparso…).
-- **Filed by place or by quest.** The panel groups people under a heading (the players switch: by place, by quest, A–Z). The place is `--place` — the town, region or dungeon, not the room: "Ferrovalle", not "Il Mantice Rotto" — else the region map's place named in `--where`, else `--where` as written. Give `--place` whenever `--where` is a street, an inn or a room inside a town. Quests are the `quests.py` quests they are linked to (`--quest` on `meet`, repeatable; `link`/`unlink`), named by any part of the quest's name; a person can be in several.
-- A person can be named by any part of the name that means one page only. A wrong name changes nothing; what is already written is not added twice.
-- `meet` with only a part of a known name (`"Ulf"` while «Arne e Ulf» has a page) and a `--role`, `--look`, `--faction` or `--place` is refused: it is most likely someone new, and meeting again would rewrite that page. Give the full name to meet the old page again, or `--new` to open a page for a different person. With no such field (only `--where`), a unique part still meets them again.
-- Stored in `<campaign>/people.json`; `--campaign NAME` (before the subcommand) works on another campaign.
-
-**How to keep it:** a page for everyone the party is likely to meet again, look for or talk about — not for every guard at a gate. Write the role as the characters would say it ("il prete", "il comandante dei Valtrenna"). Add a fact the moment it is learned and a quote when a line carries weight: a promise, a threat, a clue. Until the party knows a name, use what it calls the person and `rename` later. **Only what the characters know**: `npcs.md` stays yours, with the secrets. Monsters go in the Bestiary, not here.
-
-- **The card.** A new page puts a card on every screen — the name, `--role`, `--look` (what they look like, one line) and where — until it is tapped away or for half a minute; the toast is not enough to tell the table who is talking. `card` shows it again for someone met before (with where they were last seen). `set --look` changes the looks.
+---
 
 ## Rumors — `display/rumors.py`
 
