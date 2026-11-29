@@ -1420,7 +1420,7 @@ python3 ${CLAUDE_SKILL_DIR}/display/clock.py clear
 - 2 to 12 segments. Kinds: `danger` (red — something bad is coming), `goal` (green — the party's progress), `time` (a plain countdown; the default). Italian words work (`pericolo`, `obiettivo`, `tempo`).
 - A name can be cut to any part that means one clock only. A wrong name or number changes nothing.
 - Clocks live in `<campaign>/clocks.json` and are still there next session. `--campaign NAME` (before the subcommand) works on another campaign.
-- When the last segment fills the script prints `★ FULL`: **what the clock was counting down to happens now** — narrate it, then `remove` the clock.
+- When the last segment fills the script prints `★ FULL`: **what the clock was counting down to happens now** — narrate it; the clock has already left `clocks.json` and every screen (add it again if the thing starts over).
 
 **When to use one:** whenever the fiction has "how long before…?" or "how close are we to…?" and the answer is not a date on the calendar. Size it by how many setbacks or steps it should take: 4 for something close, 6 for a scene-long pressure, 8 for a session-long one. Tick a danger clock when the party fails a roll, wastes time or makes noise — say why as you narrate — and a goal clock when they make real progress. Keep a clock `--secret` while the characters have no way to know it is running; reveal it the moment they do. Two or three running at once is plenty.
 

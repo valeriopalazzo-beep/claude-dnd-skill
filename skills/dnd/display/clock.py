@@ -21,6 +21,8 @@ time (a plain countdown). Italian words are understood (pericolo, obiettivo,
 tempo). A name can be shortened to any part that matches one clock only.
 
 Clocks live in <campaign>/clocks.json and stay from one session to the next.
+A clock that fills up has done its job: every screen is told it is time, and
+it leaves the table at once (re-add it if the thing comes round again).
 Every screen shows the public ones — small in the top bar, large in the
 Clocks panel — and is told when one moves. A secret clock never leaves this
 machine. Anything that does not match exits non-zero and changes nothing.
@@ -223,7 +225,9 @@ def main(argv: list | None = None) -> int:
             event = _event(clock, delta) if delta else None
             print(describe(clock))
             if delta > 0 and is_full(clock):
-                print("  ★ FULL — what it was counting down to happens now. Narrate it; remove the clock when it is over.")
+                clocks.remove(clock)
+                print("  ★ FULL — what it was counting down to happens now. Narrate it. "
+                      "The clock has left the table (add it again if it starts over).")
             elif not delta:
                 print("  (it was already there — nothing moved)")
         elif args.cmd in ("reveal", "hide"):

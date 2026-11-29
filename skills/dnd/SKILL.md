@@ -608,7 +608,7 @@ The players have a Timeline panel: what has happened, by the dates of the world 
 
 ## Clocks
 
-When the fiction has a countdown — a ritual, an alarm about to be raised, a flood, a long job the party is working through — put it on the table with `display/clock.py add "Name" <segments> --kind danger|goal|time` and `tick` it as the scene moves: everyone sees how close it is, and that is where the tension comes from. A full clock means it happens **now**. Keep it `--secret` until the characters could know. Syntax and how to size one: `SKILL-scripts.md` → *Progress Clocks*.
+When the fiction has a countdown — a ritual, an alarm about to be raised, a flood, a long job the party is working through — put it on the table with `display/clock.py add "Name" <segments> --kind danger|goal|time` and `tick` it as the scene moves: everyone sees how close it is, and that is where the tension comes from. A full clock means it happens **now**, and it leaves the table by itself the moment it fills (no clock stays up after its event). Keep it `--secret` until the characters could know. Syntax and how to size one: `SKILL-scripts.md` → *Progress Clocks*.
 
 ---
 

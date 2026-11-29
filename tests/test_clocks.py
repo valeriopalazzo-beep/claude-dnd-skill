@@ -136,10 +136,13 @@ class CommandTests(unittest.TestCase):
         self.run_ck("add", "Il rito", "3", "--filled", "2")
         code, out = self.run_ck("tick", "rito")
         self.assertIn("FULL", out)
-        self.assertTrue(self.events[-1]["full"])
-        code, out = self.run_ck("tick", "rito")
-        self.assertIn("nothing moved", out)
-        self.assertIsNone(self.events[-1])
+        self.assertTrue(self.events[-1]["full"])                  # every screen is told it is time
+        self.assertIn("left the table", out)
+        self.assertEqual(self.saved(), [])                          # and the clock is gone
+        self.run_ck("add", "Il ponte", "4", "--filled", "1")
+        code, out = self.run_ck("set", "ponte", "4")
+        self.assertEqual((code, self.saved()), (0, []))
+        self.assertIn("FULL", out)
 
     def test_reveal_hide_remove_and_clear(self):
         self.run_ck("add", "I rinforzi", "4", "--secret")
