@@ -57,6 +57,19 @@ class WhisperTests(unittest.TestCase):
         body.update(extra)
         return self.client.post("/whisper", json=body)
 
+    # ── Old notes go ─────────────────────────────────────────────────────────
+
+    def test_notes_older_than_two_weeks_are_dropped(self):
+        now, day = 2_000_000_000.0, 86400
+        notes = [{"text": "vecchissimo", "ts": now - 30 * day}, {"text": "senza ora"},
+                 {"text": "di ieri", "ts": now - day}]
+        self.assertEqual([e["text"] for e in self.mod._recent_whispers(notes, now)], ["senza ora", "di ieri"])
+
+    def test_a_new_note_clears_the_old_ones_out(self):
+        self.mod._whispers.append({"from": "dm", "to": "Aldric", "text": "un mese fa", "ts": 1.0})
+        self.assertEqual(self._dm_note().status_code, 200)
+        self.assertEqual([e["text"] for e in self.mod._whispers], ["Dietro l'arazzo qualcuno respira — non sei solo."])
+
     # ── DM → player ──────────────────────────────────────────────────────────
 
     def test_dm_note_is_stored_with_the_party_spelling_and_untouched_text(self):

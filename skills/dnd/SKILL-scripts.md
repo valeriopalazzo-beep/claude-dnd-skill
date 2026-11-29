@@ -1246,7 +1246,7 @@ python3 ${CLAUDE_SKILL_DIR}/display/whisper.py --to "Aldric" "Dietro l'arazzo se
 python3 ${CLAUDE_SKILL_DIR}/display/whisper.py --to "Aldric" --no-teaser "Il mercante ti fa l'occhiolino."
 # A long note, or one full of quotes and apostrophes: on stdin, like send.py (safe in a `&&` chain)
 python3 ${CLAUDE_SKILL_DIR}/display/whisper.py --to "Aldric" < note.txt
-# Re-read the notes of this campaign (all, or one character's thread):
+# Re-read the notes of this campaign (all, or one character's thread; notes older than two weeks are dropped):
 python3 ${CLAUDE_SKILL_DIR}/display/whisper.py --list --character "Aldric"
 ```
 

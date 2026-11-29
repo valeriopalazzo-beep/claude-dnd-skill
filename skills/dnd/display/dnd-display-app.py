@@ -7572,9 +7572,17 @@ import whisper as _whisper
 
 WHISPERS_FILE = rt("whispers.json")
 _WHISPER_KEEP = 200            # newest notes kept on disk, all campaigns together
+_WHISPER_MAX_AGE = 14 * 86400  # older notes are dropped: two weeks is a session or two back
 _WHISPER_DM_MAX = 2000         # characters in a note from the DM
 _whispers: list = []
 _whispers_lock = threading.Lock()
+
+
+def _recent_whispers(notes: list, now: Optional[float] = None) -> list:
+    """The notes young enough to keep, newest _WHISPER_KEEP at most (a note with no time is kept)."""
+    cut = (now if now is not None else _time.time()) - _WHISPER_MAX_AGE
+    keep = [e for e in notes if not isinstance(e.get("ts"), (int, float)) or e["ts"] >= cut]
+    return keep[-_WHISPER_KEEP:]
 
 
 def _load_whispers() -> None:
@@ -7584,7 +7592,10 @@ def _load_whispers() -> None:
     except (OSError, ValueError):
         return
     if isinstance(data, list):
-        _whispers[:] = [e for e in data if isinstance(e, dict) and e.get("text")][-_WHISPER_KEEP:]
+        before = len(data)
+        _whispers[:] = _recent_whispers([e for e in data if isinstance(e, dict) and e.get("text")])
+        if len(_whispers) < before:
+            _persist_whispers()                                  # the old ones leave the disk too
 
 
 def _persist_whispers() -> None:
@@ -7709,7 +7720,7 @@ def whisper():
     })
     with _whispers_lock:
         _whispers.append(entry)
-        del _whispers[:-_WHISPER_KEEP]
+        _whispers[:] = _recent_whispers(_whispers)
     _persist_whispers()
     if entry["to"] == "dm":
         _whisper.inbox_add(entry)
