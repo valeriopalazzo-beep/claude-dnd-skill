@@ -580,8 +580,6 @@ Each faction's view of the party is a score from -10 to +10, kept with the campa
 
 **Introduce every new NPC clearly — the ones you invent on the spot most of all.** The first time someone speaks or acts, the narration says their name (or what the party calls them) and who they are in the same sentence — «Pippo, il figlio del cordaio, un ragazzino dei Granelli con la faccia ustionata, ...» — never a bare name the players have to guess at. When the players lose track of someone ("chi è questo?"), say it again in the narration: name, who they are, where the party met them. (The People met panel is switched off at this table: never run `people.py`.)
 
-**Rumors.** Keep a handful of rumors where the party is going: `display/rumors.py seeds` lists what the campaign offers (the secrets of `prep.md` not out yet, open quests, factions, clocks, places only heard of), and `rumors.py add "<words>" --truth true|false|half` writes one — true ones bring secrets out, half-true ones twist them, false ones are what someone wants believed. When a character listens in a tavern or asks around, `rumors.py hear --who "<name>"` sends a Charisma check to the phone (DC 10 a busy tavern, 15 a wary village) and prints what they hear with its truth: tell it in the story, in the voice of whoever says it. The players' Rumors panel keeps what they heard, never the truth; carousing in downtime brings one by itself. When you write `prep.md`, add three or four rumors for the places of the next session. Syntax: `SKILL-scripts.md` → *Rumors*.
-
 ---
 
 ## Timeline
