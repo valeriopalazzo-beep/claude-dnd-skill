@@ -172,7 +172,7 @@ Do not fix the skill during a session. Reading code, editing, running tests and 
 
 ## Situations — read the section before you resolve
 
-Seventeen sections that only matter now and then live in `${CLAUDE_SKILL_DIR}/SKILL-situations.md`, word for word, so they are not read again at every call. **They are rules, not suggestions.** When a trigger below happens, read the whole section first (Read with offset and limit, from its heading to the next `## `; `grep -n '^## ' SKILL-situations.md` gives the lines) and only then resolve. A section once read stays valid until the next `/clear`: after a `/dm:dnd resume`, or a compaction, read it again at the next trigger. The scripts that open a situation print a `>> SKILL-situations.md -> "…"` line as a reminder; the reminder is a safety net, the trigger is yours to notice.
+Eighteen sections that only matter now and then live in `${CLAUDE_SKILL_DIR}/SKILL-situations.md`, word for word, so they are not read again at every call. **They are rules, not suggestions.** When a trigger below happens, read the whole section first (Read with offset and limit, from its heading to the next `## `; `grep -n '^## ' SKILL-situations.md` gives the lines) and only then resolve. A section once read stays valid until the next `/clear`: after a `/dm:dnd resume`, or a compaction, read it again at the next trigger. The scripts that open a situation print a `>> SKILL-situations.md -> "…"` line as a reminder; the reminder is a safety net, the trigger is yours to notice.
 
 | When this happens | Read |
 |---|---|
@@ -192,6 +192,7 @@ Seventeen sections that only matter now and then live in `${CLAUDE_SKILL_DIR}/SK
 | Before the party reaches a trap you place, and when it walks up to one | *Traps* |
 | Any `map_render.py`, `map_art.py`, `image_gen.py`, `region_map.py` — a fight on a map, the party reaching a new place. **Maps and places only; every map render in its own background Bash** | *Images & Maps* |
 | `state.md → ## Campaign Arc` has `type: structured` (an imported module): at load, and before steering toward a beat | *Structured campaign arc steering* |
+| A druid takes a beast's shape, or a spell (Polymorph and the like) changes someone's; a `[[SHAPE …]]` arrives | *Wild Shape and Polymorph* |
 | `tutor_mode: true` at load, `/dm:dnd tutor on`, the DM Help button | *Tutor Mode* |
 
 ---
@@ -526,8 +527,6 @@ The display has a page for the DM alone, `/dm-screen` (**Schermo del DM** in the
 ## Attacks from the phone
 
 The Attacks panel is switched off at this table (`_PANELS_OFF` in `display/templates/index.html`): a player says the attack in words and you send the roll ready-made with `send.py --dice-request` — bonus, advantage or disadvantage (wind, range, cover from the battle map, hidden) worked out by you and written in the label; then the damage the same way if it hits. A natural 20 doubles the damage dice. A row whose bonus is a save DC (a breath weapon, *Fiamma sacra*) has no roll to hit: roll the damage once for every target and each target's save (players' with `send.py --dice-request`), full damage on a failure, on a success what the row says (half for a breath weapon, PHB p. 34). Ammunition (PHB p. 146): each shot of a bow, crossbow, sling or blowgun is `scripts/ammo.py spend "<name>"`; `tracker.py clear` at the end of the fight gives back half of what was shot — before it, `ammo.py recover --none` when the arrows are lost. Keep the count on the sheet as a number (`Frecce ×20`) and the Attacks table in its format (`| Name | Attack Bonus | Damage | Type | Notes |`) when a character's gear changes. Syntax: `SKILL-scripts.md` → *Attacks*.
-
-**Wild Shape and Polymorph.** When a druid takes a beast's shape, or a spell changes someone's, run `display/shapes.py wild "<druid>" "<beast>"` or `shapes.py spell "<target>" "<creature>" --spell polymorph --by "<caster>"` in the same turn: it checks the book's limits (the druid's level and circle, the CR the spell allows, flying and swimming), spends a Wild Shape use (back on a short or long rest) and puts the form — the SRD creature, in the table's language — on the player's card. From then on push damage as usual: the display takes it off the form and keeps the character's own hit points under it; at 0 the form ends and the damage left over comes off them (`[[SHAPE: …]]` tells you). The form's attacks are the creature's (`lookup.py monster`). `shapes.py end` when they turn back or the caster's concentration breaks; the calendar ends it when its hours are over. Syntax: `SKILL-scripts.md` → *Wild Shape and Polymorph*.
 
 ---
 
