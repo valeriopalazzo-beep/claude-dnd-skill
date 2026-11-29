@@ -12723,7 +12723,7 @@ function _beastRows(c) {
 // toasts and cards never appear, and the DM no longer keeps them. Names:
 // 'beast' (Bestiary), 'people' (People met), 'attack' (Attacks). A page can
 // set window.DND_PANELS_OFF to another list before this script runs.
-const _PANELS_OFF = Array.isArray(window.DND_PANELS_OFF) ? window.DND_PANELS_OFF : ['beast', 'people'];
+const _PANELS_OFF = Array.isArray(window.DND_PANELS_OFF) ? window.DND_PANELS_OFF : ['beast', 'people', 'attack'];
 const _panelOff = name => _PANELS_OFF.includes(name);
 
 (function _initBestiary() {
@@ -14801,6 +14801,7 @@ function _attackChoices(attack) {
 // ── end attack choices ──
 
 (function _initAttacks() {
+  if (_panelOff('attack')) return;
   const modal = document.getElementById('atk-modal');
   if (!modal) return;
   const $ = id => document.getElementById(id);
