@@ -72,7 +72,7 @@ When the display is running, the DM can open `<display URL>/campagna` from any d
 
 Claude asks the choices of `/dm:dnd new` one at a time: ruleset, dice, party size, starting level, tone, magic, setting, danger, the DM's wishes, a pitch with settlement, threat and mystery, and whether to have an arc. This Claude has no tools and no files (`claude -p --tools ""`). After the DM confirms, Opus writes `world.md`, then `npcs.md`, then `state.md`. It follows the templates and the `/dm:dnd new` procedure above, which `camp_create.py` reads from this file. The server checks every section before it creates `~/.claude/dnd/campaigns/<folder>/`.
 
-The display question is skipped, because `/dm:dnd load` asks it. The graph and calendar are also set up at load, as for any campaign. A web-created campaign has no PCs yet: players build them at `/crea`, and the DM imports them with `/dm:dnd character import`.
+The display question is skipped, because `/dm:dnd load` asks it. The calendar is also set up at load, as for any campaign. A web-created campaign has no PCs yet: players build them at `/crea`, and the DM imports them with `/dm:dnd character import`.
 
 ---
 
@@ -235,44 +235,7 @@ The display question is skipped, because `/dm:dnd load` asks it. The graph and c
    **Quest details — always fill them.** Players tap a quest on the display to read its detail, so a bare name/status list is not enough. Every quest gets a `summary` (1–2 sentences: what it is and why it matters), plus `giver`, `location`, `reward`, `deadline` when known, `objectives` (concrete steps, `done: true` once achieved) and `clues` (the leads the party has gathered). Build them from `state.md → ## Active Quests`, `## Open Threads & Rumours` and `## Recent Events`, in the campaign's language. **Write only what the party knows** — every player can read the display, so never put DM secrets, hidden motives or unrevealed truths there. Re-push the full `--quests` list whenever a quest changes: a new lead, an objective achieved, a new quest, a status change.
 
    **Quests kept with the campaign (`quests.py`).** Keep the quests in `<campaign>/quests.json` instead of rebuilding that list by hand: if the file exists, leave `--quests` out of the call above — `push_stats.py --set-campaign` brings them back by itself, and `python3 ${CLAUDE_SKILL_DIR}/display/quests.py push` sends them again after a mid-session `--clear`. If the campaign has none yet, create it now: `quests.py import` takes in whatever the display is still showing, and `quests.py add …` writes the rest from `state.md → ## Active Quests`. From then on change quests only with `quests.py` (`add`, `set`, `objective`, `done`, `clue`, `resolve`, `fail`): each change is saved and reaches every screen at once. Syntax: `SKILL-scripts.md` → *Quests*.
-7. **Pull scene-context from the campaign graph.** Always run, even if you suspect `graph.json` doesn't exist — the script exits cleanly with a notice when uninitialized.
-   ```bash
-   python3 ${CLAUDE_SKILL_DIR}/scripts/campaign_graph.py scene-context \
-     --campaign <campaign-name> \
-     --place "<current-location-name-or-id>" \
-     --present "<comma-separated-NPC-names-likely-present>" \
-     --hops 2 \
-     --at-session <current-session-N>
-   ```
-   Identify `<current-location>` from `state.md → ## World State → location` (or the most recent location in `## Recent Events`). Identify `<present>` from the NPCs likely on-scene per `state.md` / `session-log.md`. `<current-session-N>` is `state.md → ## Session Count`.
-
-   Output is a focused subgraph (nodes by type + relationships block). **Internalize this subgraph before delivering the recap** — it is the authoritative source for who-relates-to-whom in the current scene. Do not re-read `npcs-full.md` for relationships you can answer from the subgraph.
-
-   If output reads `# graph not initialized` — graph hasn't been seeded for this campaign yet. **Graph init is a hard requirement, not deferrable.** The continuity-archive compression rule (step 6 below + `/dm:dnd save`) assumes graph.json is present and canonical for relational state; deferring init creates state-archive drift that compounds session-over-session. Run the init flow before delivering the recap:
-
-   1. **Detect legacy.** A campaign is "legacy" if any of: `Session count > 1` in state.md header, OR `## Continuity Archive` has at least one `### Session N` entry, OR session-log.md is > 100 lines. A freshly-created campaign at `/dm:dnd new` time fails all three signals — do NOT classify it as legacy.
-
-   2. **Backup the campaign directory** (always — both fresh and legacy):
-      ```bash
-      cp -R ~/.claude/dnd/campaigns/<name> \
-            ~/.claude/dnd/campaigns/<name>.backup-$(date +%Y%m%d-%H%M%S)
-      ```
-      Tell the DM the backup path explicitly so they can revert if needed.
-
-   3. **Run `/dm:dnd graph init <name>`** — propose seed nodes/edges from `npcs.md`, `world.md`, and `state.md` (Live State Flags + Active Quests + recent NPC dispositions). Show the DM a single approval block (counts by type + named entries) and ask for one go/no-go. After approval, batch-execute the `add-node` and `add-edge` calls. Use `--since N` matching when each node/edge first became canon (use `1` for foundational; the actual session number for newer NPCs/edges).
-
-   4. **Validate** with a `scene-context` query at the current location to confirm the subgraph is reachable.
-
-   5. **(Legacy only)** Offer the one-time Continuity Archive compression pass:
-
-      > "This campaign is legacy ({session_count} sessions, {archive_count} archive entries). Now that `graph.json` is the canonical source for faction memberships, NPC dispositions, and typed-edge relationships, I can do a one-time pass to trim the existing `## Continuity Archive` entries of relational restatements that the graph now answers. Mechanical changes, plot beats, atmospheric/decision moments, and disclosed information stay in full. Estimated reduction: 5–30% of archive bytes (varies by how relational vs. content-heavy your existing entries are). Backup is already at `<backup-path>`. Proceed? [y/n]"
-
-      - `y` → trim each archive entry surgically; keep the bullet structure; remove ONLY pure-relational restatements (e.g. "X is allied with Y", "Z saw the party's faces", "W is a member of faction F") that have a corresponding edge in the just-initialized graph. Preserve: XP/level/items/HP, plot beats ("Beat 2a sealed"), atmospheric moments, disclosed content, calibration material, off-screen world events. Add a one-line note at the top of `## Continuity Archive`: *"Compressed YYYY-MM-DD (graph init pass). Relational state is canonical in graph.json — entries below preserve mechanical changes, plot beats, disclosed content, atmospheric/decision moments, and calibration material."*
-      - `n` → leave the archive untouched. The going-forward compression rule (per `/dm:dnd save`) still applies to NEW entries from this session forward.
-
-      For fresh (non-legacy) campaigns: skip the offer entirely — there's nothing to compress yet, and the going-forward rule covers all future entries.
-
-   6. Re-run scene-context (now populated). Then proceed to step 6 (recap).
+7. **No campaign graph:** the campaign graph is switched off at this table (2026-11-29): `graph.json` was rarely updated and had gone stale, so it is never read nor written — who relates to whom lives in `state.md → ## Live State Flags` (one line per NPC), `npcs.md` / `npcs-full.md` and the archive (`archive.py grep "<name>"`). `graph.json` stays on disk, untouched. Do not run `campaign_graph.py` nor the graph init flow.
 
 7a. **Ailments:** if `display/afflictions.py show` lists a save due (`SAVE DUE`), send it again once the display is up — `python3 ${CLAUDE_SKILL_DIR}/display/afflictions.py ask` — and mention in the recap how the sick or poisoned character feels.
 7b. **Downtime:** if `downtime.py show` lists an open stretch of downtime, close it before the recap — `python3 ${CLAUDE_SKILL_DIR}/display/downtime.py close --charge` — and weave each character's outcome into the recap and the first scene (what they made, learned, found out or brought back from carousing). A player who did not choose: decide with them in a sentence.
@@ -442,7 +405,7 @@ session-log.md keeps only the **2 most recent full session entries**. Older entr
 - [Item acquired with story significance, plot beat, atmospheric/decision moment]
 ```
 
-**Going-forward Continuity Archive compression rule (from 2026-05-07; applies when `graph.json` exists for the campaign):** When `graph.json` is present, the Continuity Archive bullets must NOT restate relational state that the graph holds canonically. Specifically, **omit** bullets/clauses that say:
+**Not at this table — the graph is off, so keep relational facts in the bullets.** **Going-forward Continuity Archive compression rule (from 2026-05-07; applies when `graph.json` exists for the campaign):** When `graph.json` is present, the Continuity Archive bullets must NOT restate relational state that the graph holds canonically. Specifically, **omit** bullets/clauses that say:
 - "X is allied with Y" / "X is hostile to Y" / "X is friendly with Y" — already a typed edge with `--since N` and source-anchor
 - "X is a member of faction F" / "X works for Y" / "X reports to Y" — already a `member_of` / `works_for` / `reports_on` edge
 - "Z saw the party's faces" / "K is now in the Kept profile" — already a `hostile_to` / `surveils` edge with `--since`
@@ -472,24 +435,7 @@ The continuity summary is what stays hot in context. The full verbose log is in 
    - Never move: the current Current Situation and party status, Pinned Facts, DM Style Notes, Session Flags, Wish List, and any quest, thread, note or flag that still holds, however old.
 3. Nothing is deleted: what leaves state.md is in the archive, word for word.
 
-**Campaign-graph relationship-shift sweep:** before completing the save, scan this session's narration for relationship shifts that weren't captured live via `/dm:dnd graph add-edge` / `close-edge`. Look for moments matching these patterns:
-
-- New alliance, betrayal, or rivalry between named NPCs / factions ("Velkyn now serves the Pale Court")
-- A shift in how the **party** stands toward an NPC or faction ("the Pale Court now reads the party as hostile", "Aldric came around and trusts them"). Draft these as `set-disposition --to <npc-or-faction> --level <allied/friendly/neutral/suspicious/hostile>` calls, matching the `standing` you push to the display and the NPC-disposition lines in `## Live State Flags`.
-- An NPC moving into / out of a location ("Mira fled the Citadel for the Lowmarket")
-- A faction taking control of (or losing) a place ("House Tarn lost the silver mine")
-- A character learning a secret ("the party now knows Velkyn was the spy")
-- A quest / thread ending or being blocked
-
-For each candidate, draft an `add-edge` or `close-edge` call. Then **present the batch to the DM as a numbered list** and ask: *"Apply all? [y / pick / skip]"*
-
-- `y` → run all proposed calls via `python3 ${CLAUDE_SKILL_DIR}/scripts/campaign_graph.py ...`
-- `pick` → DM names the numbers to apply (e.g. `1, 3, 5`); skip the rest
-- `skip` → don't apply any
-
-Always supply `--since <current-session-N>` from state.md. Never write proposed edges silently.
-
-If `graph.json` doesn't exist yet for this campaign, skip the sweep entirely (no proposal block) — graph isn't seeded.
+**Campaign-graph relationship-shift sweep:** skipped — the campaign graph is switched off at this table (2026-11-29): `graph.json` was rarely updated and had gone stale, so it is never read nor written — who relates to whom lives in `state.md → ## Live State Flags` (one line per NPC), `npcs.md` / `npcs-full.md` and the archive (`archive.py grep "<name>"`). `graph.json` stays on disk, untouched.
 
 ---
 
@@ -561,7 +507,6 @@ Save in the middle of a session so the DM can clear the conversation and go on w
    (In the table's language.) `--stop` ends a wait still running, so that nothing a player sends while the conversation is cleared goes to a wait nobody reads: it stays in the queue for the wait after the resume.
 2. **Run `/dm:dnd save`** in full, with two differences:
    - tonight's session-log entry is written as far as the game has got, and its heading carries `*(in corso — fino a <the in-world moment>)*`. If an earlier checkpoint tonight already wrote it, extend it with what happened since;
-   - the relationship sweep is done as in the continuity micro-save (SKILL.md → *Active DM Mode*): add to the graph what is certain, and keep the doubtful ones in `checkpoint.md` for the question at the end of the session.
 3. **Write `<campaign>/checkpoint.md`**, overwriting any earlier one. It holds what is in the conversation and nowhere else, so that the resumed DM plays on as if nothing happened:
    ```markdown
    # Checkpoint — session <N>, <date and time>
@@ -578,7 +523,6 @@ Save in the middle of a session so the DM can clear the conversation and go on w
    - Rulings made tonight (how a rule was applied, a DC set for a recurring check) and promises made out of game
    - Effects still running that no script tracks, with how long they have left
    - Prep secrets revealed tonight, and the ones close to coming out
-   - Graph candidates to propose at the end (the doubtful ones from step 2)
    ```
    Write it in the campaign's language. Leave a heading out when it has nothing under it.
 4. **Backup:** `python3 ${CLAUDE_SKILL_DIR}/scripts/backup.py save --campaign <campaign-name> --label checkpoint`.
@@ -594,7 +538,7 @@ Go on with tonight's session after a checkpoint and a `/clear`. It is **not** a 
    - `checkpoint.md` first, then `state.md` whole (*DM Style Notes*, *Pinned Facts* and *Session Flags* as at load: `absent`, `roll_mode`, `autorun` are tonight's, never asked again), all `characters/*.md`, `prep.md`, `world.md`, `npcs.md` (index), and **only** tonight's *(in corso)* entry of `session-log.md`: `python3 ${CLAUDE_SKILL_DIR}/scripts/session_log.py current --campaign <campaign-name>` — never the whole log, whose older entries are history that state.md already carries. Every file here is read once: state.md is not read again later in the conversation (SKILL.md → *One call where one is enough*);
    - the last ten entries of `<campaign>/session_tail.json`: the exact words the players last read;
    - `python3 ${CLAUDE_SKILL_DIR}/scripts/archive.py -c <campaign-name> index` — what the archive holds (never the archive itself);
-   - the campaign graph's `scene-context` for where the party is (load step 7), and the headings of `SKILL-scripts.md`, `SKILL-commands.md` and `SKILL-situations.md`;
+   - the headings of `SKILL-scripts.md`, `SKILL-commands.md` and `SKILL-situations.md`;
    - whether the display answers (`curl -sk -m 3 <scheme>://localhost:5001/ping`). If it does not, start it again as at load, in tonight's mode, and push the party (load step 6) — a restarted display is empty.
    - **concentration still running** (`checkpoint.md` → effects): for every PC still concentrating, make sure the display knows it — `send.py --stat-concentrate "<PC>:<spell>"` (or `spellbook.py cast` when it is cast). A spell the display does not know about never gets its concentration save when that PC takes damage.
    The *Reference modules* rule starts over: every script section and command procedure is read again before its first use after the resume.
@@ -989,7 +933,7 @@ Manage the dynamic campaign arc. The `advance`/`revise`/`new` subcommands are ac
 
 ## `/dm:dnd graph <subcommand>` — campaign relationship graph
 
-Local-only typed-edge relationship graph supplementing markdown. Stored at `~/.claude/dnd/campaigns/<name>/graph.json`. Supplements `npcs-full.md` / `session-log.md` — does not replace them. Edges are time-stamped (`since_session` / `until_session`), so historical state is recoverable.
+**Switched off at this table (2026-11-29): do not run these unless Valerio asks.** Local-only typed-edge relationship graph supplementing markdown. Stored at `~/.claude/dnd/campaigns/<name>/graph.json`. Supplements `npcs-full.md` / `session-log.md` — does not replace them. Edges are time-stamped (`since_session` / `until_session`), so historical state is recoverable.
 
 **Auto-pulled at `/dm:dnd load` step 5** (scene-context) and **swept at `/dm:dnd save`** (relationship-shift extraction). The DM also uses `/dm:dnd graph scene-context` on demand mid-session, especially before heavy social or political scenes.
 
