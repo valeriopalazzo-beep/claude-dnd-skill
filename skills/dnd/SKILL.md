@@ -582,12 +582,6 @@ Each faction's view of the party is a score from -10 to +10, kept with the campa
 
 ---
 
-## Timeline
-
-The players have a Timeline panel: what has happened, by the dates of the world rather than by session. When something the party will want to place in time happens — an arrival, a death, a discovery, a promise with a date on it — record it with `display/timeline.py add "<what happened>" --note "<a line of detail>"`; with no `--date` it is dated today, at the calendar's time of day. Events from earlier in the story take `--date "12 Brumosa 1147"`; what only you know takes `--secret` until it comes out (`reveal`). A handful per session is right: the turning points, not every scene. Syntax: `SKILL-scripts.md` → *Timeline*.
-
----
-
 ## Clocks
 
 When the fiction has a countdown — a ritual, an alarm about to be raised, a flood, a long job the party is working through — put it on the table with `display/clock.py add "Name" <segments> --kind danger|goal|time` and `tick` it as the scene moves: everyone sees how close it is, and that is where the tension comes from. A full clock means it happens **now**, and it leaves the table by itself the moment it fills (no clock stays up after its event). Keep it `--secret` until the characters could know. Syntax and how to size one: `SKILL-scripts.md` → *Progress Clocks*.
