@@ -102,15 +102,19 @@ def phone_initiative(combatants: list[dict], seconds: int = 60, collect=None) ->
     return ordered
 
 
-def push_turn_order(ordered: list[dict]) -> None:
-    """Start the tracker on the display. Silent when it is not running."""
+def push_turn_order(ordered: list[dict], fight: str = "") -> None:
+    """Start the tracker on the display. Silent when it is not running.
+
+    `fight` names one of two fights of a split party: only its own PCs see the order.
+    """
     import os
     import subprocess
     script = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "display", "push_stats.py")
     order = {"order": [c["name"] for c in ordered], "current": ordered[0]["name"], "round": 1,
              "init": {c["name"]: c["initiative"] for c in ordered if isinstance(c.get("initiative"), (int, float))}}
+    extra = ["--fight", fight, "--who", ",".join(c["name"] for c in ordered if c.get("type") == "pc")] if fight else []
     try:
-        subprocess.run([sys.executable, script, "--turn-order", json.dumps(order, ensure_ascii=False)],
+        subprocess.run([sys.executable, script, "--turn-order", json.dumps(order, ensure_ascii=False)] + extra,
                        capture_output=True, timeout=10)
     except Exception:
         pass
@@ -333,7 +337,7 @@ if __name__ == "__main__":
             if ordered is None:
                 print("(no display to roll on — initiative rolled here for everyone)")
             else:
-                push_turn_order(ordered)
+                push_turn_order(ordered, flags[flags.index("--fight") + 1] if "--fight" in flags else "")
                 print("(rolled by the players on the display; turn order pushed — do not send it again)")
         if ordered is None:
             ordered = initiative_order(combatants)

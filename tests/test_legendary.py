@@ -131,7 +131,7 @@ class WiringTests(unittest.TestCase):
         src = (SKILL / "scripts" / "combat.py").read_text(encoding="utf-8")
         self.assertIn('"init": {c["name"]: c["initiative"]', src)
         push = (SKILL / "display" / "push_stats.py").read_text(encoding="utf-8")
-        self.assertIn("tracker.turn_news(camp, prev, new)", push)
+        self.assertIn("tracker.turn_news(camp, was, now)", push)
         dm = (SKILL / "display" / "templates" / "dm.html").read_text(encoding="utf-8")
         self.assertIn("e.legendary", dm)
         for path in sorted((SKILL / "display" / "i18n").glob("*.json")):

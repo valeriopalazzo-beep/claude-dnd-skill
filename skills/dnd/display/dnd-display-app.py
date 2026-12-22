@@ -5826,22 +5826,24 @@ def stats():
             new_to = data["turn_order"]
             prev_to = _current_stats.get("turn_order")
             gone = new_to.pop("remove", None) if isinstance(new_to, dict) else None
-            if isinstance(new_to, dict) and isinstance(prev_to, dict) and "order" not in new_to:
-                new_to = {**prev_to, **new_to}
+            fight = new_to.get("fight") if isinstance(new_to, dict) else None
+            # A split party can have two fights: the update moves one of them (turns.py).
+            new_to, was, now = _turns.merge(prev_to, new_to)
             if gone and isinstance(new_to, dict):        # --turn-remove: a creature killed
                 new_to = json.loads(json.dumps(new_to))
-                _turn_drop(new_to, gone if isinstance(gone, list) else [gone])
+                _turn_drop(new_to, gone if isinstance(gone, list) else [gone], fight)
+                now = now and next((f for f in _turns.fights(new_to) if f.get("name") == now.get("name")), new_to)
             _current_stats["turn_order"] = new_to
             fight_over = new_to is None and bool(prev_to)
             # Decrement round-based effects and conditions for the actor whose
             # turn just started. Only when the pointer really moved: a re-send
             # of the same turn (a creature joins, the list is pushed again) is
             # not another round gone.
-            moved = (not isinstance(prev_to, dict) or not isinstance(new_to, dict)
-                     or str(prev_to.get("current") or "").lower() != str(new_to.get("current") or "").lower()
-                     or prev_to.get("round") != new_to.get("round"))
-            if new_to and isinstance(new_to, dict) and new_to.get("current") and moved:
-                actor = new_to["current"].lower()
+            moved = (not isinstance(was, dict) or not isinstance(now, dict)
+                     or str(was.get("current") or "").lower() != str(now.get("current") or "").lower()
+                     or was.get("round") != now.get("round"))
+            if isinstance(now, dict) and now.get("current") and moved:
+                actor = now["current"].lower()
                 for p in _current_stats.get("players", []):
                     if p.get("name", "").lower() != actor:
                         continue
@@ -6075,14 +6077,21 @@ def _apply_death_save(p: dict, action: str) -> None:
     p["death_saves"] = ds
 
 
-def _turn_drop(to: dict, names: list) -> list:
+def _turn_drop(to: dict, names: list, fight: Optional[str] = None) -> list:
     """Take these names out of a turn order (and its initiative numbers); the ones removed.
+
+    With `fight`, only out of that one of a split party's fights: each may have its own Goblin 1.
 
     The pointer is left alone: when the one who died was acting, the DM moves
     it on with --turn-current, which also ticks the next one's effects.
     """
     order = to.get("order") if isinstance(to, dict) else None
     if not isinstance(order, list):
+        return []
+    for f in _turns.fights(to):      # a split party: one order per scene
+        if not fight or str(f.get("name") or "").lower() == fight.lower():
+            _turn_drop(f, names)
+    if fight and to.get("fights") and str(to.get("fight") or "").lower() != fight.lower():
         return []
     keys = {str(n).strip().lower() for n in names if str(n).strip()}
     gone = [n for n in order if str(n).lower() in keys]
@@ -6119,6 +6128,7 @@ def _pips(n: int, mark: str) -> str:
     return mark * n + "○" * (3 - n)
 
 
+import turns as _turns
 import death_saves as _death_notes   # a phone's death save wakes the DM's autorun wait
 
 
@@ -6141,7 +6151,7 @@ def death_save_roll():
         ds = p.get("death_saves") if p else None
         if not isinstance(ds, dict) or ds.get("stable") or ds.get("dead"):
             return jsonify({"error": "not dying"}), 409
-        turn = _current_stats.get("turn_order")
+        turn = _turns.of(_current_stats.get("turn_order"), p["name"])
         in_fight = isinstance(turn, dict) and bool(turn.get("current"))
         if not in_fight and not ds.get("called"):
             return jsonify({"error": "not called"}), 409
@@ -7780,6 +7790,12 @@ def _for_viewer(payload: dict, viewer: Optional[str]) -> Optional[dict]:
             for p in stats["players"] if isinstance(p, dict)
         ]
         out["stats"] = stats
+    turn = stats.get("turn_order") if isinstance(stats, dict) else None
+    if isinstance(turn, dict) and turn.get("fights"):
+        # A split party fighting in two places: each player sees their own order.
+        mine = _turns.of(turn, viewer)
+        turn = {k: v for k, v in (mine or {}).items() if k not in ("who", "name")} or None
+        out["stats"] = {**stats, "turn_order": turn}
     staged = out.get("staged_inputs")
     if isinstance(staged, dict):
         out["staged_inputs"] = {k: v for k, v in staged.items() if str(k).lower() == viewer}

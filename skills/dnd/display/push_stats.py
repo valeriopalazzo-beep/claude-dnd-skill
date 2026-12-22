@@ -70,6 +70,11 @@ Usage:
     # Combat ended — clear turn order:
     python3 push_stats.py --turn-clear
 
+    # A split party fighting in two places: one order each, seen only by who is there
+    python3 push_stats.py --fight Cortile --who "Aldric,Mira" --turn-order '{"order":["Aldric","Goblin 1","Mira"],"current":"Aldric","round":1}'
+    python3 push_stats.py --fight Cortile --turn-current "Goblin 1"
+    python3 push_stats.py --fight Cortile --turn-clear
+
     # A creature died: out of the order (tracker.py does it at 0 HP)
     python3 push_stats.py --turn-remove "Goblin 1"
 
@@ -230,6 +235,10 @@ def main() -> None:
                              "the pointer stays — move it on with --turn-current")
     parser.add_argument("--turn-clear", action="store_true",
                         help="Clear the turn order (combat ended)")
+    parser.add_argument("--fight", metavar="NAME",
+                        help="A split party fighting in two places: the --turn-* flags of this call are about this fight only")
+    parser.add_argument("--who", metavar="A,B",
+                        help="With --fight and --turn-order: the characters in it; only their players see its order")
     parser.add_argument("--replace-players", action="store_true",
                         help="Replace the entire player list (use on /dnd load to clear stale characters)")
     parser.add_argument("--clear", action="store_true",
@@ -394,7 +403,18 @@ def main() -> None:
             payload["turn_order"]["remove"] = args.turn_remove
 
     if args.turn_clear:
-        payload["turn_order"] = None
+        payload["turn_order"] = {"clear": True} if args.fight else None
+
+    if args.fight or args.who:
+        if not args.fight or not isinstance(payload.get("turn_order"), dict):
+            print("--fight NAME goes with a --turn-* flag, and --who with --fight", file=sys.stderr)
+            sys.exit(2)
+        payload["turn_order"]["fight"] = args.fight.strip()
+        if args.who:
+            payload["turn_order"]["who"] = [w.strip() for w in args.who.split(",") if w.strip()]
+        elif args.turn_order and not payload["turn_order"].get("who"):
+            print("a new --fight needs --who \"A,B\": without it no player sees its order", file=sys.stderr)
+            sys.exit(2)
 
     # ── Replace-players flag ───────────────────────────────────────────────────
     if args.replace_players:
@@ -469,7 +489,9 @@ def _legendary_news(prev: dict, new: dict) -> None:
         if not camp:
             return
         import tracker
-        for line in tracker.turn_news(camp, prev, new):
+        import turns
+        _turn, was, now = turns.merge(prev, new)
+        for line in tracker.turn_news(camp, was, now):
             print(line)
     except Exception:
         pass
