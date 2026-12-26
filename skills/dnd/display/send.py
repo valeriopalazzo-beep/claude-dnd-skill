@@ -335,6 +335,13 @@ def _format_roll_result(result: dict, dc=None, label: str = "") -> str:
     return line
 
 
+def _still_missing(asked: list, st: dict) -> list:
+    """Who was asked for a roll and neither rolled nor gave it up to help someone."""
+    seen = {str(r.get("character", "")).lower() for r in st.get("results") or []}
+    seen |= {str(h).lower() for h in st.get("helping") or []}
+    return [c for c in asked if c.lower() not in seen]
+
+
 def _print_roll_results(status: dict) -> None:
     """The rolls of a request, one line each on stdout."""
     for r in status.get("results") or []:
@@ -581,10 +588,10 @@ def main() -> None:
         help='With --dice-request: block until every prescribed character has rolled '
              '(polls /dice-request/<id>), then print each result on stdout, one line per '
              'character ("Ajeje: 17 (1d20+3: [14] +3) — Stealth — DC 15: success"). '
-             'Exits non-zero on timeout, after printing the rolls that did arrive.')
+             'On timeout prints the rolls that did arrive, closes the request and exits non-zero.')
     parser.add_argument("--wait-timeout", type=int, default=120, metavar="SECONDS",
-        help='Timeout for --wait (default 120s). On timeout, prints still-pending '
-             'characters to stderr and exits 2.')
+        help='Timeout for --wait (default 120s). On timeout, closes the request, prints '
+             'who did not roll to stderr and exits 2.')
 
     # ── Stat-change flags (Option B — bundled with narration) ─────────────────
     parser.add_argument("--stat-hp", action="append", metavar="NAME:CUR:MAX",
@@ -757,10 +764,25 @@ def main() -> None:
                         last_pending = list(remaining)
                     time.sleep(0.5)
                 else:
+                    # Nobody waits for it any more: close it, or the phone stays on a roll
+                    # whose answer goes nowhere and the next request to that player jams.
+                    # Then read it once more — a roll may have landed at the last moment.
+                    closed = False
+                    try:
+                        urllib.request.urlopen(urllib.request.Request(status_url, headers=poll_headers, method="DELETE"),
+                                               timeout=TIMEOUT, context=_SSL_CTX).close()
+                        closed = True
+                        s = urllib.request.urlopen(urllib.request.Request(status_url, headers=poll_headers),
+                                                   timeout=TIMEOUT, context=_SSL_CTX)
+                        st = json.loads(s.read().decode("utf-8") or "{}")
+                    except Exception as e:
+                        print(f"send.py: closing the request: {e}", file=sys.stderr)
                     _print_roll_results(st)     # what did arrive is still worth having
-                    print(f"send.py: timeout after {args.wait_timeout}s — still pending: "
-                          f"{', '.join(last_pending)}", file=sys.stderr)
-                    sys.exit(2)
+                    missing = _still_missing(pending, st)
+                    if missing:
+                        print(f"send.py: timeout after {args.wait_timeout}s — still pending: {', '.join(missing)}"
+                              + (". The request is closed: ask again, or out loud." if closed else ""), file=sys.stderr)
+                        sys.exit(2)
 
         # If no other action requested, exit clean (don't fall through to stdin read).
         _other = (args.player or args.npc or args.dice or args.tutor or args.action

@@ -10,10 +10,13 @@ Run from repo root:
     python -m pytest tests/test_dice_results.py -q
 """
 import contextlib
+import http.server
 import importlib.util
 import io
+import json
 import pathlib
 import sys
+import threading
 import unittest
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
@@ -120,6 +123,74 @@ class FormatTests(unittest.TestCase):
                 {"character": "A", "spec": "1d4", "modifier": 0, "rolls": [2], "kept": [2], "total": 2}]})
             self.send._print_roll_results({})
         self.assertEqual(out.getvalue(), "A: 2 (1d4: [2])\n")
+
+
+class TimeoutTests(unittest.TestCase):
+    """send.py --wait against a stand-in display, over real HTTP."""
+
+    def setUp(self):
+        self.send = _load("send_dice_timeout", DISPLAY / "send.py")
+        self.calls, self.state, outer = [], {}, self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def answer(self, body, code=200):
+                raw = json.dumps(body).encode()
+                self.send_response(code)
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+            def do_POST(self):
+                outer.calls.append("POST")
+                self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                self.answer({"request_id": "abc", "pending": ["Ajeje", "Lyra"], "complete": False})
+
+            def do_GET(self):
+                outer.calls.append("GET")
+                self.answer(outer.state)
+
+            def do_DELETE(self):
+                outer.calls.append("DELETE " + self.path)
+                outer.state = {**outer.state, "complete": True, "pending": [],
+                               "results": outer.state["results"] + outer.last_moment}
+                self.answer({})
+
+            def log_message(self, *a):
+                pass
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+        self.send.DICE_REQ_URL = f"http://127.0.0.1:{self.server.server_address[1]}/dice-request"
+        self.send._read_token = lambda: ""
+
+    def wait(self, last_moment=()):
+        roll = {"spec": "1d20", "modifier": 0, "rolls": [11], "kept": [11], "both": None, "total": 11, "natural": 11}
+        self.state = {"complete": False, "pending": ["Lyra"], "results": [{"character": "Ajeje", **roll}]}
+        self.last_moment = [{"character": who, **roll} for who in last_moment]
+        out, err, code = io.StringIO(), io.StringIO(), 0
+        argv, sys.argv = sys.argv, ["send.py", "--dice-request", "--character", "Ajeje,Lyra", "--wait", "--wait-timeout", "1"]
+        try:
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                self.send.main()
+        except SystemExit as e:
+            code = e.code
+        finally:
+            sys.argv = argv
+        return code, out.getvalue(), err.getvalue()
+
+    def test_a_wait_that_runs_out_closes_the_request(self):
+        code, out, err = self.wait()
+        self.assertEqual(code, 2)
+        self.assertIn("DELETE /dice-request/abc", self.calls)
+        self.assertIn("Ajeje: 11", out)
+        self.assertIn("still pending: Lyra. The request is closed", err)
+
+    def test_a_roll_that_lands_at_the_last_moment_counts(self):
+        code, out, err = self.wait(last_moment=["Lyra"])
+        self.assertFalse(code)
+        self.assertIn("Lyra: 11", out)
+        self.assertNotIn("still pending", err)
 
 
 if __name__ == "__main__":
