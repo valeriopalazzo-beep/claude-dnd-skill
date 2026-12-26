@@ -57,6 +57,34 @@ class ContextSizeTests(unittest.TestCase):
         _, line = self.run_main("--transcript", str(self.transcript([call(1, 195_000, 0)])))
         self.assertIn("fine", line)
 
+    WAIT = "send.py < a.txt && python3 C:/x/display/autorun_wait.py"
+
+    def play(self, tokens, command=WAIT):
+        row = call(0, tokens, 0)
+        row["message"]["content"] = [{"type": "tool_use", "name": "Bash", "input": {"command": command}}]
+        return row
+
+    def limit_line(self, *rows):
+        return self.run_main("--transcript", str(self.transcript(rows)))[1]
+
+    def test_a_heavy_resume_leaves_room_to_play(self):
+        self.assertIn("210k tokens — fine (limit 270k)",
+                      self.limit_line(call(0, 78_000, 0), self.play(170_000), self.play(190_000), call(0, 210_000, 0)))
+        self.assertIn("checkpoint due (limit 270k)", self.limit_line(self.play(170_000), call(0, 271_000, 0)))
+
+    def test_a_light_resume_keeps_the_200k(self):
+        self.assertIn("checkpoint due (limit 200k)", self.limit_line(self.play(60_000), call(0, 205_000, 0)))
+
+    def test_only_a_real_wait_marks_the_start(self):
+        for command in ("python3 display/autorun_wait.py --stop", "grep -n timeout display/autorun_wait.py"):
+            with self.subTest(command=command):
+                self.assertIn("(limit 200k)", self.limit_line(self.play(170_000, command), call(0, 205_000, 0)))
+
+    def test_a_compaction_starts_the_count_again(self):
+        self.assertIn("(limit 230k)", self.limit_line(
+            self.play(170_000), {"type": "user", "isCompactSummary": True, "message": {}},
+            call(0, 130_000, 0), self.play(140_000), call(0, 205_000, 0)))
+
     def test_no_call_yet(self):
         p = self.transcript([{"type": "user", "message": {}}])
         self.assertIsNone(cs.last_context(p))

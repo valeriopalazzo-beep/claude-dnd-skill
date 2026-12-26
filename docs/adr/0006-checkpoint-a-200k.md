@@ -24,3 +24,12 @@ o un enigma aperti. Il `/clear` lo scrive Valerio.
 - Circa una pausa ogni 25 minuti, che Valerio considera accettabile (una pausa "per il bagno").
 - Se in un combattimento lungo si supera la soglia, si aspetta la fine: la soglia è un invito, non un obbligo.
 - Da verificare alla prossima sessione con le misure reali dei transcript.
+
+## Correzione del 2026-12-26
+
+La base dopo un resume è risultata molto più alta del previsto: nelle 24 conversazioni di gioco tra il
+29 novembre e il 26 dicembre la prima attesa dell'autorun cade tra 126k e 227k (di solito 165-180k). Con
+200k fissi il checkpoint tornava dovuto dopo pochi turni. Il limite è ora il maggiore tra 200k e «base + 100k»,
+dove la base è il contesto alla prima `autorun_wait.py` della conversazione. I 100k vengono da una stima: un
+checkpoint più il resume costano circa 4,6M di token letti, la conversazione cresce di circa 1,1k per chiamata,
+e il punto più economico è √(2 × 4,6M × 1,1k) ≈ 100k.
