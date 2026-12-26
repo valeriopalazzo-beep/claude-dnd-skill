@@ -61,6 +61,28 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(st["results"][1]["natural"], second["kept"][0])
         self.assertEqual(len(st["results"][1]["both"]), 2)
 
+    def test_a_second_tap_gets_the_roll_that_counted(self):
+        # The answer got lost on the way to the phone: the player taps again and
+        # must see the number the DM has, with nothing new in the story.
+        for chars in (["Ajeje"], ["Ajeje", "Lyra"]):        # request complete, and still waiting for someone else
+            with self.subTest(chars=chars):
+                rid = self.request(characters=chars, modifier=2)
+                first = self.roll("Ajeje", rid, modifier=2, advantage="advantage")
+                self.assertNotIn("already", first)
+                told = len(self.mod._text_log)
+                for _ in range(5):
+                    again = self.roll("ajeje", rid, modifier=2)
+                    self.assertTrue(again["already"])
+                    self.assertEqual({k: again[k] for k in ("total", "subtotal", "kept", "both", "advantage")},
+                                     {k: first[k] for k in ("total", "subtotal", "kept", "both", "advantage")})
+                self.assertEqual(len(self.mod._text_log), told)
+                self.assertEqual(len(self.client.get(f"/dice-request/{rid}").get_json()["results"]), 1)
+
+    def test_the_same_dice_asked_again_are_a_new_roll(self):
+        self.roll("Ajeje", self.request(characters=["Ajeje"]))
+        self.assertNotIn("already", self.roll("Ajeje", self.request(characters=["Ajeje"])))
+        self.assertNotIn("already", self.roll("Ajeje", ""))
+
     def test_a_roll_for_someone_not_asked_is_not_a_result(self):
         rid = self.request(characters=["Ajeje"])
         self.roll("Lyra", rid)

@@ -1881,6 +1881,24 @@ def _dice_results_entry(request_id: str):
     return out
 
 
+def _dice_already_rolled(request_id: str, character: str):
+    """The roll this character has already made for a request, or None. Call with _dice_pending_lock held.
+
+    A character still waited for has not rolled, whatever the results say."""
+    waiting = (_dice_pending.get(request_id) or {}).get("chars", ())
+    if any(c.lower() == character.lower() for c in waiting):
+        return None
+    got = _dice_results.get(request_id) or {}
+    return next((dict(r) for r in got.get("results", ()) if r["character"].lower() == character.lower()), None)
+
+
+def _dice_answer(r: dict, request_id: str) -> dict:
+    """What the phone that asked gets back for a roll: its reel stops on these numbers."""
+    mod = r["modifier"]
+    return {k: r[k] for k in ("character", "spec", "modifier", "advantage", "rolls", "kept", "both", "total")} | {
+        "subtotal": r["total"] - mod, "request_id": request_id or None}
+
+
 def _dice_pending_snapshot() -> list:
     with _dice_pending_lock:
         return [
@@ -6678,6 +6696,15 @@ def player_dice():
         return jsonify({"error": "out of range"}), 400
     modifier = max(-100, min(100, modifier))
 
+    # One roll per character and request. A phone that lost the answer on the way
+    # (or a second screen bound to the same character) taps again: it gets the
+    # roll the DM already has, not a new one that would count for nothing.
+    if req_id:
+        with _dice_pending_lock:
+            done = _dice_already_rolled(req_id, character)
+        if done:
+            return jsonify({**_dice_answer(done, req_id), "already": True}), 200
+
     def _roll_once() -> list[int]:
         return [secrets.randbelow(n_sides) + 1 for _ in range(n_dice)]
 
@@ -6717,6 +6744,34 @@ def player_dice():
 
     subtotal = sum(kept)
     total    = subtotal + modifier
+
+    # Correlate against any pending DM request, before the roll is told to
+    # anyone. Case-insensitive match on the character name — drop them from
+    # the request's expected-rollers set.
+    pending_changed = False
+    if req_id:
+        with _dice_pending_lock:
+            done = _dice_already_rolled(req_id, character)      # two taps at the same instant: the first one counts
+            if done:
+                return jsonify({**_dice_answer(done, req_id), "already": True}), 200
+            entry = _dice_pending.get(req_id)
+            if entry is not None:
+                ci = character.lower()
+                matched = next((c for c in entry["chars"] if c.lower() == ci), None)
+                if matched is not None:
+                    entry["chars"].discard(matched)
+                    pending_changed = True
+                    if not entry["chars"]:
+                        _dice_pending.pop(req_id, None)
+                    got = _dice_results.get(req_id)
+                    if got is not None:
+                        got["results"].append({
+                            "character": character, "spec": spec, "modifier": modifier, "advantage": adv,
+                            "rolls": rolls, "kept": kept, "both": both, "total": total,
+                            "natural": kept[0] if spec == "1d20" else None,
+                            **({"helped_by": helped_by} if helped_by else {}),
+                        })
+
     mod_str  = (f"+{modifier}" if modifier > 0 else (str(modifier) if modifier < 0 else ""))
     breakdown = f"[{', '.join(str(r) for r in (both or rolls))}]"
     if both is not None:
@@ -6743,28 +6798,6 @@ def player_dice():
     _persist_tail()
     _broadcast(payload)
 
-    # Correlate against any pending DM request. Case-insensitive match on the
-    # character name — drop them from the request's expected-rollers set.
-    pending_changed = False
-    if req_id:
-        with _dice_pending_lock:
-            entry = _dice_pending.get(req_id)
-            if entry is not None:
-                ci = character.lower()
-                matched = next((c for c in entry["chars"] if c.lower() == ci), None)
-                if matched is not None:
-                    entry["chars"].discard(matched)
-                    pending_changed = True
-                    if not entry["chars"]:
-                        _dice_pending.pop(req_id, None)
-                    got = _dice_results.get(req_id)
-                    if got is not None:
-                        got["results"].append({
-                            "character": character, "spec": spec, "modifier": modifier, "advantage": adv,
-                            "rolls": rolls, "kept": kept, "both": both, "total": total,
-                            "natural": kept[0] if spec == "1d20" else None,
-                            **({"helped_by": helped_by} if helped_by else {}),
-                        })
     if pending_changed:
         _broadcast({"dice_pending": _dice_pending_snapshot()})
     if req_id:
