@@ -5791,6 +5791,10 @@ def stats():
                             ms[label] = max(ms.get(label, 0) - 1, 0)
                             if ms.get(label, 0) == 0:
                                 ms.pop(label, None)
+                        elif key == "spell_slots" and isinstance(val, dict):
+                            # The whole table of slots, never merged level by level: a
+                            # warlock who levels up has 4th-level slots and no 3rd left.
+                            match[key] = val
                         elif isinstance(val, dict) and isinstance(match.get(key), dict):
                             match[key].update(val)
                         else:
