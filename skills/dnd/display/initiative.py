@@ -3,7 +3,7 @@
 
 `scripts/combat.py init '<JSON>' --phones` is the way in; this module is the
 part that talks to the display. It opens a roll on the display, waits until
-every PC is in (or the time is up — whoever is missing is rolled for), and
+every PC and companion is in (or the time is up — whoever is missing is rolled for), and
 returns the order the display settled.
 
     initiative.py status     # the roll that is open, or the last one
@@ -88,7 +88,7 @@ def collect(combatants: list, seconds: int = DEFAULT_SECONDS, poll: float = 0.5,
     waiting_before = None
     deadline = time.time() + seconds + 15           # the display settles at its own deadline; this is the backstop
     while not state.get("done"):
-        waiting = [e["name"] for e in state.get("entries", []) if e.get("type") == "pc" and not e.get("rolled")]
+        waiting = [e["name"] for e in state.get("entries", []) if e.get("type") != "npc" and not e.get("rolled")]
         if waiting != waiting_before:
             say("initiative: waiting for " + ", ".join(waiting) if waiting else "initiative: all in")
             waiting_before = waiting

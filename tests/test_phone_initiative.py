@@ -161,6 +161,35 @@ class ServerTests(unittest.TestCase):
         self.assertEqual([(e["name"], e["rolled"]) for e in self.state()["entries"]],
                          [("Aldric", False), ("Mira", True)])
 
+    ZOO = [{"name": "Aldric", "type": "pc", "dex_mod": 2}, {"name": "Rex", "type": "companion", "owner": "Aldric", "dex_mod": 1},
+           {"name": "Mira", "type": "pc", "dex_mod": 3}, {"name": "Goblin", "type": "npc", "dex_mod": 2}]
+
+    def test_a_companion_is_waited_for_and_rolled_by_its_owner_alone(self):
+        _, state = self.start(self.ZOO)
+        self.assertEqual([(e["name"], e["type"], e.get("owner"), e["rolled"]) for e in state["entries"]],
+                         [("Aldric", "pc", None, False), ("Rex", "companion", "Aldric", False), ("Mira", "pc", None, False)])
+        self.mod._is_other_character = lambda name: name.lower() != "mira"
+        self.assertEqual(self.roll("Rex")[0], 403)
+        self.mod._is_other_character = lambda name: name.lower() != "aldric"
+        self.assertEqual(self.roll("rex")[0], 200)
+        self.assertEqual(self.roll("Aldric")[0], 200)
+        self.assertFalse(self.state()["done"])
+        self.mod._is_other_character = lambda name: False
+        self.assertEqual(self.roll("Mira")[0], 200)
+        self.assertEqual(sorted(self.state()["order"]), ["Aldric", "Goblin", "Mira", "Rex"])
+
+    def test_the_owner_comes_from_the_campaigns_companions_when_not_given(self):
+        saved = self.mod._public_companions
+        self.mod._public_companions = lambda: [{"name": "Rex", "owner": "Mira"}]
+        try:
+            _, state = self.start([{"name": "Mira", "type": "pc"}, {"name": "Rex", "type": "companion"},
+                                   {"name": "Stray", "type": "companion"}])
+        finally:
+            self.mod._public_companions = saved
+        self.assertEqual({e["name"]: e.get("owner") for e in state["entries"]}, {"Mira": None, "Rex": "Mira", "Stray": None})
+        self.mod._is_other_character = lambda name: name.lower() != "mira"
+        self.assertEqual(self.roll("Stray")[0], 403)         # nobody's: the table screen, or the time limit
+
     def test_only_a_pc_in_the_fight_can_roll(self):
         self.assertEqual(self.roll("Aldric")[0], 409)        # nothing open
         self.start()
@@ -222,6 +251,30 @@ class CombatScriptTests(unittest.TestCase):
                          [(18, 20, False), (9, 14, False), (3, 5, True)])
         self.assertEqual(ordered[2]["hp"], 20)
         self.assertEqual(ordered[0]["conditions"], [])
+
+    def test_a_companions_owner_is_asked_and_sees_the_order_of_a_split_fight(self):
+        import subprocess
+        fight = [{"name": "Mira", "dex_mod": 3, "hp": 14, "ac": 14, "type": "pc"},
+                 {"name": "Rex", "dex_mod": 1, "hp": 9, "ac": 12, "type": "companion"},
+                 {"name": "Fang", "dex_mod": 1, "hp": 9, "ac": 12, "type": "companion", "owner": "Mira"},
+                 {"name": "Orc", "dex_mod": 1, "hp": 15, "ac": 13, "type": "npc"}]
+        asked = []
+
+        def collect(combatants, seconds):
+            asked.extend(combatants)
+            return [{"name": "Rex", "roll": 9, "total": 10, "auto": True, "owner": "Aldric"},
+                    {"name": "Mira", "roll": 5, "total": 8}, {"name": "Fang", "roll": 5, "total": 6, "owner": "Mira"},
+                    {"name": "Orc", "roll": 1, "total": 2}]
+        ordered = self.combat.phone_initiative(fight, 30, collect)
+        self.assertEqual([c.get("owner") for c in asked], [None, None, "Mira", None])
+        self.assertTrue(ordered[0]["initiative_auto"])
+        ran, saved = [], subprocess.run
+        subprocess.run = lambda cmd, **kw: ran.append(cmd)
+        try:
+            self.combat.push_turn_order(ordered, "bridge")
+        finally:
+            subprocess.run = saved
+        self.assertEqual(ran[0][-4:], ["--fight", "bridge", "--who", "Aldric,Mira"])
 
     def test_no_display_or_a_half_answer_means_roll_here(self):
         self.assertIsNone(self.combat.phone_initiative(self.fight, 30, lambda c, s: None))
@@ -288,6 +341,17 @@ class PageTests(unittest.TestCase):
         rows = self.rows(self.OPEN, "Mira")
         self.assertEqual([(r["name"], r["mine"], r["canRoll"]) for r in rows],
                          [("Aldric", False, False), ("Mira", True, False)])
+
+    def test_a_phone_rolls_for_its_companions_too(self):
+        state = {"id": "a", "done": False, "order": None, "entries": [
+            {"name": "Rex", "type": "companion", "owner": "Aldric", "modifier": 1, "rolled": False},
+            {"name": "Aldric", "type": "pc", "modifier": 2, "rolled": False},
+            {"name": "Mira", "type": "pc", "modifier": 3, "rolled": False}]}
+        def seen(me):
+            return [(r["name"], r["mine"], r["canRoll"], r["companion"]) for r in self.rows(state, me)]
+        self.assertEqual(seen("Aldric"), [("Rex", True, True, True), ("Aldric", True, True, False), ("Mira", False, False, False)])
+        self.assertEqual(seen("Mira"), [("Rex", False, False, True), ("Aldric", False, False, False), ("Mira", True, True, False)])
+        self.assertEqual([c for _, _, c, _ in seen("")], [True, True, True])
 
     def test_the_table_screen_may_roll_for_anyone_still_waiting(self):
         rows = self.rows(self.OPEN, "")

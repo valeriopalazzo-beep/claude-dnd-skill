@@ -7038,6 +7038,8 @@ def dice_request_cancel_all():
 # the table screen can roll for a player who has no phone. Monsters are rolled
 # at once and stay hidden. When every PC is in, or the time is up (whoever is
 # missing is rolled for), the order is settled and shown to everyone.
+# A companion (type "companion") is waited for like a PC and rolled by the
+# player who owns it: "owner" in the call, or the one in companions.json.
 
 _initiative: Optional[dict] = None
 _initiative_lock = threading.Lock()
@@ -7050,14 +7052,22 @@ def _initiative_public(state: Optional[dict]) -> Optional[dict]:
         return None
     rows = []
     for e in state["entries"]:
-        if e["type"] != "pc" and not state["done"]:
+        if e["type"] == "npc" and not state["done"]:
             continue
         row = {"name": e["name"], "type": e["type"], "modifier": e["modifier"], "rolled": e["total"] is not None}
+        if e.get("owner"):
+            row["owner"] = e["owner"]
         if e["total"] is not None:
             row.update(roll=e["roll"], total=e["total"], auto=bool(e.get("auto")))
         rows.append(row)
     return {"id": state["id"], "deadline": state["deadline"], "done": state["done"],
             "entries": rows, "order": list(state["order"]) if state["done"] else None}
+
+
+def _companion_owner(name: str) -> str:
+    """The player character a companion of this campaign belongs to, or ""."""
+    return next((str(c.get("owner") or "") for c in _public_companions()
+                 if str(c.get("name", "")).strip().lower() == name.lower()), "")
 
 
 def _initiative_roll(entry: dict, auto: bool = False) -> None:
@@ -7113,7 +7123,8 @@ def initiative_open():
 
     Body: {"combatants": [{"name": "Aldric", "type": "pc", "dex_mod": 2}, …], "timeout": 60}
     `init_mod` overrides `dex_mod` for a character whose initiative bonus is not
-    just Dexterity. Opening a new roll replaces one still open.
+    just Dexterity. Opening a new roll replaces one still open. A companion is
+    {"name": "Rex", "type": "companion", "owner": "Aldric", …}.
     """
     global _initiative
     data = request.get_json(silent=True) or {}
@@ -7129,7 +7140,12 @@ def initiative_open():
             mod = int(c.get("init_mod", c.get("dex_mod", 0)) or 0)
         except (TypeError, ValueError):
             mod = 0
-        entries.append({"name": name, "type": "pc" if str(c.get("type", "npc")).lower() == "pc" else "npc",
+        kind = str(c.get("type", "npc")).lower()
+        kind = kind if kind in ("pc", "companion") else "npc"
+        owner = ""
+        if kind == "companion":
+            owner = re.sub(r"[`\\$<>]", "", str(c.get("owner") or ""))[:60].strip() or _companion_owner(name)
+        entries.append({"name": name, "type": kind, "owner": owner,
                         "modifier": max(-20, min(40, mod)), "roll": None, "total": None,
                         "tiebreak": secrets.randbelow(10 ** 6)})
     if not entries:
@@ -7140,7 +7156,7 @@ def initiative_open():
         seconds = 60
     seconds = max(_INITIATIVE_SECONDS[0], min(_INITIATIVE_SECONDS[1], seconds))
     for e in entries:
-        if e["type"] != "pc":
+        if e["type"] == "npc":
             _initiative_roll(e)
     state = {"id": secrets.token_hex(6), "deadline": _time.time() + seconds, "done": False,
              "entries": entries, "order": None}
@@ -7177,12 +7193,15 @@ def initiative_cancel():
 
 @app.route("/initiative/roll", methods=["POST"])
 def initiative_roll():
-    """A player rolls for their character (the DM's screen may roll for anyone)."""
+    """A player rolls for their character and its companions (the DM's screen may roll for anyone)."""
     data = request.get_json(silent=True) or {}
     name = str(data.get("character", "")).strip()
     if not name:
         return jsonify({"error": "no character"}), 400
-    if _is_other_character(name):
+    with _initiative_lock:
+        owner = next((e["owner"] for e in (_initiative or {}).get("entries", ())
+                      if e["type"] == "companion" and e["name"].lower() == name.lower()), "")
+    if _is_other_character(owner or name):
         return "Forbidden", 403
     line = None
     with _initiative_lock:
@@ -7190,7 +7209,7 @@ def initiative_roll():
         if not state or state["done"]:
             return jsonify({"error": "no roll open"}), 409
         entry = next((e for e in state["entries"]
-                      if e["type"] == "pc" and e["name"].lower() == name.lower()), None)
+                      if e["type"] != "npc" and e["name"].lower() == name.lower()), None)
         if entry is None:
             return jsonify({"error": "not in this fight"}), 404
         if entry["total"] is not None:

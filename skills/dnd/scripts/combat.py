@@ -6,12 +6,15 @@ combat.py — D&D 5e combat tracker
 Usage:
     python3 combat.py init <combatants_json> [--phones] [--timeout SECONDS]
         Rolls initiative for all combatants and prints turn order.
-        combatants_json: JSON array of {"name": str, "dex_mod": int, "hp": int, "ac": int, "type": "pc"|"npc"}
+        combatants_json: JSON array of {"name": str, "dex_mod": int, "hp": int, "ac": int,
+                         "type": "pc"|"companion"|"npc"}
         --phones: the players roll their own on the display (a button on each
         phone; the table screen rolls for who has none). Monsters are rolled
         hidden. After --timeout seconds (default 60) whoever is missing is
         rolled for. The turn order is pushed to the display. With no display
         running, everyone is rolled here as usual.
+        A "companion" is rolled by the player of its "owner" (left out: the
+        owner in companions.json).
         "init_mod" on a combatant replaces dex_mod as the initiative bonus.
 
     python3 combat.py tracker <state_json>
@@ -85,7 +88,8 @@ def phone_initiative(combatants: list[dict], seconds: int = 60, collect=None) ->
         except Exception:
             return None
     asked = [{"name": c["name"], "type": c.get("type", "npc"),
-              "init_mod": c.get("init_mod", c.get("dex_mod", 0))} for c in combatants]
+              "init_mod": c.get("init_mod", c.get("dex_mod", 0)),
+              **({"owner": c["owner"]} if c.get("owner") else {})} for c in combatants]
     rolled = collect(asked, seconds)
     by_name = {c["name"]: c for c in combatants}
     if not rolled or {r["name"] for r in rolled} != set(by_name):
@@ -95,7 +99,9 @@ def phone_initiative(combatants: list[dict], seconds: int = 60, collect=None) ->
         c = by_name[r["name"]]
         c["initiative_roll"] = r["roll"]
         c["initiative"] = r["total"]
-        c["initiative_auto"] = bool(r.get("auto")) and c.get("type") == "pc"
+        c["initiative_auto"] = bool(r.get("auto")) and c.get("type") in ("pc", "companion")
+        if r.get("owner"):
+            c["owner"] = r["owner"]
         c["conditions"] = []
         c["temp_hp"] = 0
         ordered.append(c)
@@ -105,14 +111,17 @@ def phone_initiative(combatants: list[dict], seconds: int = 60, collect=None) ->
 def push_turn_order(ordered: list[dict], fight: str = "") -> None:
     """Start the tracker on the display. Silent when it is not running.
 
-    `fight` names one of two fights of a split party: only its own PCs see the order.
+    `fight` names one of two fights of a split party: only its own PCs (and the
+    owners of the companions in it) see the order.
     """
     import os
     import subprocess
     script = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "display", "push_stats.py")
     order = {"order": [c["name"] for c in ordered], "current": ordered[0]["name"], "round": 1,
              "init": {c["name"]: c["initiative"] for c in ordered if isinstance(c.get("initiative"), (int, float))}}
-    extra = ["--fight", fight, "--who", ",".join(c["name"] for c in ordered if c.get("type") == "pc")] if fight else []
+    who = [c["name"] if c.get("type") == "pc" else c.get("owner", "") for c in ordered
+           if c.get("type") in ("pc", "companion")]
+    extra = ["--fight", fight, "--who", ",".join(dict.fromkeys(filter(None, who)))] if fight else []
     try:
         subprocess.run([sys.executable, script, "--turn-order", json.dumps(order, ensure_ascii=False)] + extra,
                        capture_output=True, timeout=10)

@@ -9629,17 +9629,19 @@ function _turnUpdate(prev, cur) {
 // ── Initiative roll (combat.py init --phones) ─────────────────────────
 // The server opens a roll and says who is in it. A browser bound to one
 // character gets a big button for that character; the table screen (bound to
-// nobody) gets a small one beside every PC still to roll. The dice are rolled
-// by the server. _initRows only decides what each row shows.
+// nobody) gets a small one beside every PC still to roll. A companion is its
+// owner's: after their own roll, the big button is for each companion in turn.
+// The dice are rolled by the server. _initRows only decides what each row shows.
 function _initRows(state, me) {
   if (!state || !Array.isArray(state.entries)) return [];
   const same = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
   const rows = state.entries
-    .filter(e => state.done || e.type === 'pc')
+    .filter(e => state.done || e.type !== 'npc')
+    .map(e => ({ ...e, own: !!me && (same(e.name, me) || (e.type === 'companion' && same(e.owner, me))) }))
     .map(e => ({
-      name: e.name, npc: e.type !== 'pc', mine: !!me && same(e.name, me),
+      name: e.name, npc: e.type === 'npc', companion: e.type === 'companion', mine: e.own,
       total: e.rolled ? e.total : null, roll: e.rolled ? e.roll : null, modifier: e.modifier || 0, auto: !!e.auto,
-      canRoll: !state.done && !e.rolled && e.type === 'pc' && (!me || same(e.name, me)),
+      canRoll: !state.done && !e.rolled && e.type !== 'npc' && (!me || e.own),
     }));
   if (state.done && Array.isArray(state.order)) {
     const at = n => { const i = state.order.findIndex(o => same(o, n)); return i < 0 ? 999 : i; };
@@ -9676,14 +9678,16 @@ function _initRows(state, me) {
   function render() {
     const me = _turnMine();
     const rows = _initRows(state, me);
-    const mine = rows.find(r => r.mine && r.canRoll);
+    const todo = rows.filter(r => r.mine && r.canRoll);
+    const mine = todo.find(r => !r.companion) || todo[0];
     document.getElementById('init-title').textContent = state.done
       ? _t('init.order', null, 'Turn order') : _t('init.title', null, 'Initiative!');
     card.classList.toggle('mine', !!mine);
     mineBtn.hidden = !mine;
     if (mine) {
       mineBtn.disabled = false;
-      mineBtn.textContent = _t('init.roll', { mod: signed(mine.modifier) }, 'Roll d20 ' + signed(mine.modifier));
+      mineBtn.textContent = (mine.companion ? mine.name + ' — ' : '')
+        + _t('init.roll', { mod: signed(mine.modifier) }, 'Roll d20 ' + signed(mine.modifier));
       mineBtn.onclick = () => roll(mine.name, mineBtn);
     }
     list.textContent = '';
