@@ -416,6 +416,14 @@ def main() -> None:
             print("a new --fight needs --who \"A,B\": without it no player sees its order", file=sys.stderr)
             sys.exit(2)
 
+    if isinstance(payload.get("turn_order"), dict):
+        import turns
+        try:
+            payload["turn_order"] = turns.clean(payload["turn_order"])
+        except ValueError as e:
+            print(f"Invalid turn order: {e}. Nothing was sent.", file=sys.stderr)
+            sys.exit(1)
+
     # ── Replace-players flag ───────────────────────────────────────────────────
     if args.replace_players:
         payload["replace_players"] = True

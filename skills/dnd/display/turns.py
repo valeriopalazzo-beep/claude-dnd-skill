@@ -30,6 +30,41 @@ def of(turn, character):
     return next((f for f in several if any(_same(w, character) for w in f.get("who") or [])), None)
 
 
+def _named(entry):
+    """(name, initiative or None) of one entry of an order: "Mira", or {"name": "Mira", "initiative": 14}."""
+    score = None
+    if isinstance(entry, dict):
+        score = next((entry[k] for k in ("initiative", "init", "total") if isinstance(entry.get(k), (int, float))), None)
+        entry = entry.get("name")
+    if not isinstance(entry, str) or not entry.strip():
+        raise ValueError("every entry of the turn order needs a name")
+    return entry.strip(), score
+
+
+def clean(new):
+    """A pushed turn order with plain names in it, whatever shape it came in.
+
+    The screens print the entries as they are, so the combatants of
+    `combat.py init` ({"name": …, "initiative": …}) became "[object Object]".
+    Their scores go to "init" unless it was sent. Raises ValueError on an entry
+    with no name.
+    """
+    if not isinstance(new, dict):
+        return new
+    out = dict(new)
+    if isinstance(out.get("current"), dict):
+        out["current"] = _named(out["current"])[0]
+    if "order" in out:
+        if not isinstance(out["order"], list):
+            raise ValueError('"order" is a list of names')
+        rows = [_named(e) for e in out["order"]]
+        out["order"] = [name for name, _ in rows]
+        scores = {name: score for name, score in rows if score is not None}
+        if scores and "init" not in out:
+            out["init"] = scores
+    return out
+
+
 def _target(prev, new):
     """The name of the fight an update is about, or None for the whole turn order."""
     if new.get("fight"):

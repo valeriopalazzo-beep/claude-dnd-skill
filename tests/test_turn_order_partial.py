@@ -61,6 +61,20 @@ class TurnOrderPartialTests(unittest.TestCase):
         fresh = {"order": ["Mira", "Orc"], "current": "Mira"}
         self.assertEqual(self._post(fresh), fresh)
 
+    def test_combatants_with_their_scores_become_names(self):
+        self.assertEqual(
+            self._post({"order": [{"name": "Mira", "initiative": 17}, {"name": "Orc", "initiative": 9}, "Wolf"],
+                        "current": {"name": "Mira"}, "round": 1}),
+            {"order": ["Mira", "Orc", "Wolf"], "current": "Mira", "round": 1, "init": {"Mira": 17, "Orc": 9}})
+
+    def test_an_entry_without_a_name_is_refused_and_changes_nothing(self):
+        before = self.mod._current_stats["turn_order"]
+        for bad in ([{"initiative": 3}], [7], ["Mira", ""], "Mira"):
+            with self.subTest(bad=bad):
+                r = self.client.post("/stats", json={"turn_order": {"order": bad, "current": "Mira"}})
+                self.assertEqual(r.status_code, 400)
+        self.assertEqual(self.mod._current_stats["turn_order"], before)
+
     def test_clear_still_clears(self):
         self.assertIsNone(self._post(None))
 

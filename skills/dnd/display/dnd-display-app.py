@@ -5645,6 +5645,12 @@ def stats():
     if not data:
         return "", 204
 
+    if "turn_order" in data:
+        try:
+            data["turn_order"] = _turns.clean(data["turn_order"])
+        except ValueError as e:
+            return jsonify({"error": f"turn_order: {e}"}), 400
+
     _effect_expire_events: list[dict] = []
     fight_over = False              # --turn-clear: the battle map leaves the Map panel
     ignored_players: list[str] = []
