@@ -8,7 +8,7 @@ and text. Casting from the panel marks the slot on the sheet at once and
 tells the DM; the same can be done from here.
 
     spellbook.py -c <campaign> show "Vardamir"
-    spellbook.py -c <campaign> cast "Vardamir" "parola guaritrice"          # marks a slot of the spell's level
+    spellbook.py -c <campaign> cast "Vardamir" "parola guaritrice"          # marks a slot of the spell's level (a warlock: the pact slot)
     spellbook.py -c <campaign> cast "Vardamir" "cura ferite" --level 2       # cast with a higher slot
     spellbook.py -c <campaign> restore "Vardamir" --level 1                  # one slot of that level back
     spellbook.py -c <campaign> restore "Vardamir"                            # all of them: a long rest
@@ -193,8 +193,17 @@ def book(text: str, ruleset: str = "2014", lang: str = "en") -> dict:
 
 # ─── Casting ──────────────────────────────────────────────────────────────────
 
+def _own_slot(base: int, slots: dict) -> int:
+    """The slot a spell takes when nobody says which: its own level, or the lowest one above
+    it when the character has no slots of that level at all — a warlock's pact slots."""
+    levels = sorted(lvl for lvl, s in slots.items() if s["max"] > 0)
+    return base if base in levels else next((lvl for lvl in levels if lvl > base), base)
+
+
 def cast(text: str, spell: str, level=None, ruleset: str = "2014", lang: str = "en", slots: dict | None = None) -> tuple:
     """Mark the slot a casting uses. Returns (the new sheet, what happened).
+
+    With no `level`, the slot is the spell's own level, or a warlock's pact slot (_own_slot).
 
     What happened: {"spell", "level" (the spell's), "slot" (the slot used, 0 for a
     cantrip), "left", "max", "concentration"}. `slots` is the count to trust when
@@ -209,6 +218,9 @@ def cast(text: str, spell: str, level=None, ruleset: str = "2014", lang: str = "
         slot = int(level) if level not in (None, "") else int(base)
     except (TypeError, ValueError):
         raise SpellError(f"a slot level is a number (got {level!r})")
+    on_sheet = read_slots(text)
+    if level in (None, "") and slot:
+        slot = _own_slot(slot, slots if slots is not None else on_sheet)
     base = slot if base is None else int(base)
     done = {"spell": entry["name"], "level": base, "slot": 0, "left": 0, "max": 0,
             "concentration": bool(info.get("concentration"))}
@@ -216,7 +228,6 @@ def cast(text: str, spell: str, level=None, ruleset: str = "2014", lang: str = "
         return text, done                              # a cantrip costs nothing
     if not base <= slot <= MAX_LEVEL:
         raise SpellError(f"{entry['name']} is a {ordinal(base)}-level spell: it takes a slot of that level or higher")
-    on_sheet = read_slots(text)
     have = (slots if slots is not None else on_sheet).get(slot)
     if not have or have["used"] >= have["max"]:
         raise SpellError(f"no {ordinal(slot)}-level slot left")
@@ -350,7 +361,7 @@ def main(argv: list | None = None) -> int:
     p = sub.add_parser("cast", help="mark the slot a casting uses")
     p.add_argument("character")
     p.add_argument("spell")
-    p.add_argument("--level", default=None, help="the slot used, when higher than the spell's level")
+    p.add_argument("--level", default=None, help="the slot used, when higher than the spell's level (a warlock's pact slot is found by itself)")
     p = sub.add_parser("restore", help="give slots back: one of --level, or all (a long rest)")
     p.add_argument("character")
     p.add_argument("--level", default=None)

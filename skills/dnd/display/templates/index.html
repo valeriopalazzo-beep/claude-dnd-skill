@@ -15995,6 +15995,18 @@ function _shopIsFor(shop, me) {
   refresh();
 })();
 
+// The faces of every die of a spec, in order: '2d6+1d8' → [6, 6, 8]; [] when it is not dice
+// (the same rules as _dice_sides in dnd-display-app.py).
+function _diceFaces(spec) {
+  if (!/^\d{1,2}d\d{1,3}(\+\d{1,2}d\d{1,3}){0,5}$/.test(spec)) return [];
+  const faces = spec.split('+').flatMap(term => {
+    const [n, sides] = term.split('d').map(Number);
+    return Array(n).fill(sides);
+  });
+  return faces.length <= 20 ? faces : [];
+}
+// ── end dice faces ──
+
 // ── Phone dice pad: server-side roll + slot-machine reveal ───────────────
 function _initDicePad() {
   const reel    = document.getElementById('dp-reel');
@@ -16033,6 +16045,9 @@ function _initDicePad() {
   // next to "Dice" the count, so 3d6 or 8d6 is d6 with 3 or 8 (1–20).
   let die   = '1d20';
   let count = 1;
+  // Different dice in one roll (2d6+1d8, asked by the DM): the faces of each
+  // die in order, or null. The pad's own buttons always make one kind of die.
+  let mix   = null;
   // With more than one die the player chooses: all at once (one tap) or one
   // at a time (one tap per die, each rolled by the server as it is tapped;
   // the total goes to the story and the DM only after the last one). The
@@ -16055,8 +16070,9 @@ function _initDicePad() {
     document.querySelectorAll('.dp-mode').forEach(b => b.classList.toggle('active', b.dataset.mode === rollMode));
     _rollBtnLabel();
   }
-  function _setSpec() {
-    spec = count + 'd' + die.split('d')[1];
+  function _setSpec(mixed) {
+    mix = mixed ? _diceFaces(mixed) : null;
+    spec = mixed || count + 'd' + die.split('d')[1];
     if (countVal) countVal.textContent = String(count);
     if (!reel.classList.contains('spinning')) reel.textContent = count > 1 ? spec : spec.replace('1d', 'd');
     _syncAdvAvailability();
@@ -16159,10 +16175,10 @@ function _initDicePad() {
     rollBtn.disabled = true;
     document.getElementById('dp-result-line').textContent = '';
 
-    const m = /^(\d+)d(\d+)$/.exec(spec);
-    const faces = m ? Number(m[2]) : 20;
     const oneByOne = count > 1 && rollMode === 'one';
     if (oneByOne && !(_partial && _partial.key === _partialKey())) _partial = { key: _partialKey(), rolls: [], of: count };
+    const all   = _diceFaces(spec);
+    const faces = oneByOne ? all[_partial.rolls.length] : Math.max(...all);
 
     // Kick off spin animation immediately so the phone feels responsive,
     // then await the authoritative server roll.
@@ -16237,7 +16253,7 @@ function _initDicePad() {
     // is released only by the next dice_request arriving for this character
     // (which unlocks + re-pre-fills inside _applyDiceRequest).
     if (reqId) {
-      _setLocked(true, die, adv);           // keep die / adv selections frozen
+      _setLocked(true, mix ? '' : die, adv); // keep die / adv selections frozen
       rollBtn.disabled = true;              // and disable Roll itself
       rollBtn.classList.add('rolled');
       if (boundEl) {
@@ -16300,13 +16316,14 @@ function _initDicePad() {
     // die with no button of its own (d2, d3…) is rolled as asked, with no
     // button lit; only a spec that is not dice at all falls back to d20.
     let reqSpec = (req.spec || '1d20').toLowerCase().replace(/\s+/g, '');
-    if (!/^\d{1,2}d\d{1,3}$/.test(reqSpec)) reqSpec = '1d20';
-    const [reqCount, reqFaces] = reqSpec.split('d').map(Number);
-    count = Math.max(1, Math.min(20, reqCount || 1));
-    die   = '1d' + reqFaces;
-    const dieBtn  = document.querySelector(`.dp-die[data-spec="${die}"]`);
-    document.querySelectorAll('#dp-die-row .dp-die').forEach(b => b.classList.toggle('active', b === dieBtn));
-    _setSpec();
+    // Different dice together (2d6+1d8) light every die of theirs.
+    if (!_diceFaces(reqSpec).length) reqSpec = '1d20';
+    const reqDice = _diceFaces(reqSpec);
+    count = reqDice.length;
+    die   = '1d' + reqDice[0];
+    const lit = new Set(reqDice.map(f => '1d' + f));
+    document.querySelectorAll('#dp-die-row .dp-die').forEach(b => b.classList.toggle('active', lit.has(b.dataset.spec)));
+    _setSpec(reqSpec.includes('+') ? reqSpec : null);
 
     // Adv/dis (only meaningful on 1d20; _syncAdvAvailability gates the rest).
     const advBtn = document.querySelector(`.dp-adv[data-adv="${req.advantage || 'normal'}"]`);
@@ -16335,7 +16352,7 @@ function _initDicePad() {
     if (navigator.vibrate) navigator.vibrate([20, 60, 20]);
 
     // Lock everything except the prescribed die + adv button + Roll.
-    _setLocked(true, die, (req.advantage || 'normal'));
+    _setLocked(true, mix ? '' : die, (req.advantage || 'normal'));
 
     // Pull the player to the Roll tab so they don't miss the request. If they
     // were already on Roll, this is a no-op; if they were on Move, the tab
@@ -16359,6 +16376,11 @@ function _initDicePad() {
     if (!rid || rid !== _activeRequestId) return;
     _activeRequestId = '';
     _partial = null;
+    if (mix) {                                // mixed dice have no buttons of their own: back to a d20
+      count = 1; die = '1d20';
+      document.querySelectorAll('#dp-die-row .dp-die').forEach(b => b.classList.toggle('active', b.dataset.spec === die));
+      _setSpec();
+    }
     _rollBtnLabel();
     if (_locked) _setLocked(false);
     rollBtn.disabled = false;

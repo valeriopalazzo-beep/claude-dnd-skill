@@ -413,6 +413,12 @@ def _complete_groups(groups: list, staged: dict) -> list:
     return out
 
 
+def _asked_to_roll() -> set:
+    """Lower-cased names a `send.py --wait` is waiting on for a roll, and listening to."""
+    with _dice_pending_lock:
+        return {c.lower() for e in _dice_pending.values() if e["meta"].get("listen") for c in e["chars"]}
+
+
 def _check_auto_trigger() -> None:
     """Move staged-and-ready actions into the DM-gated queue file (.input_queue).
 
@@ -423,6 +429,7 @@ def _check_auto_trigger() -> None:
     # A split party (split.py): each group plays its own scene, so a group whose
     # players have all written goes on without waiting for the other groups.
     groups = _party_split() if _autorun_threshold is None else []
+    asked  = _asked_to_roll()
     with _staged_lock:
         if not _staged:
             return
@@ -440,6 +447,9 @@ def _check_auto_trigger() -> None:
             release = list(_staged.keys())
         else:
             release = _complete_groups(groups, _staged)
+            # Whoever the DM is waiting on for a roll wrote instead of rolling: the DM
+            # must read it now, whatever the others are still doing.
+            release += [c for c, v in _staged.items() if v["ready"] and c.lower() in asked and c not in release]
             if not release:
                 return
         char_names = release
@@ -6651,6 +6661,29 @@ def player_input():
     return "", 204
 
 
+_DICE_SPEC = re.compile(r"\d{1,2}d\d{1,3}(?:\+\d{1,2}d\d{1,3}){0,5}")
+
+
+def _dice_sides(spec: str) -> list:
+    """The faces of every die of a spec, in order: '2d6+1d8' → [6, 6, 8]. ValueError when it cannot be rolled."""
+    if not _DICE_SPEC.fullmatch(spec):
+        raise ValueError("bad spec")
+    terms = [tuple(map(int, term.split("d"))) for term in spec.split("+")]
+    if any(n < 1 or not 2 <= faces <= 100 for n, faces in terms) or sum(n for n, _ in terms) > 20:
+        raise ValueError("out of range")
+    return [faces for n, faces in terms for _ in range(n)]
+
+
+def _dice_breakdown(spec: str, rolls: list) -> str:
+    """The dice as the story shows them: '[3, 5]', and '[3, 5] + [7]' for 2d6+1d8."""
+    out, at = [], 0
+    for term in spec.split("+"):
+        n = int(term.split("d")[0])
+        out.append("[" + ", ".join(str(r) for r in rolls[at:at + n]) + "]")
+        at += n
+    return " + ".join(out)
+
+
 # Dice rolled one at a time from a phone, kept until the last of the spec is in:
 # (character lower, request id, spec, modifier) -> [rolls so far].
 _dice_partial: dict = {}
@@ -6661,7 +6694,7 @@ _dice_partial_lock = threading.Lock()
 def player_dice():
     """Server-side dice roll submitted from a player's phone.
 
-    Body: {"character": "Piper", "spec": "1d20", "modifier": 5,
+    Body: {"character": "Piper", "spec": "1d20" (or "2d6+1d8"), "modifier": 5,
            "advantage": "normal" | "advantage" | "disadvantage",
            "label": "Stealth check"  (optional)}
 
@@ -6688,12 +6721,11 @@ def player_dice():
             adv = _helped_advantage(_e["meta"].get("advantage", "normal"))
             label = (label + " — " if label else "") + f"🤝 {helped_by}"
 
-    m = re.fullmatch(r"(\d{1,2})d(\d{1,3})", spec)
-    if not m:
-        return jsonify({"error": "bad spec"}), 400
-    n_dice, n_sides = int(m.group(1)), int(m.group(2))
-    if not (1 <= n_dice <= 20 and 2 <= n_sides <= 100):
-        return jsonify({"error": "out of range"}), 400
+    try:
+        sides = _dice_sides(spec)
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+    n_dice = len(sides)
     modifier = max(-100, min(100, modifier))
 
     # One roll per character and request. A phone that lost the answer on the way
@@ -6706,7 +6738,7 @@ def player_dice():
             return jsonify({**_dice_answer(done, req_id), "already": True}), 200
 
     def _roll_once() -> list[int]:
-        return [secrets.randbelow(n_sides) + 1 for _ in range(n_dice)]
+        return [secrets.randbelow(faces) + 1 for faces in sides]
 
     # One die at a time (the player chose it on the phone): each tap rolls one
     # die here and keeps it; the roll is written and reported only when the
@@ -6718,7 +6750,7 @@ def player_dice():
             for k in [k for k in _dice_partial if k[0] == key[0] and k != key]:
                 _dice_partial.pop(k, None)          # a different roll started: drop the old one
             got_rolls = _dice_partial.setdefault(key, [])
-            got_rolls.append(secrets.randbelow(n_sides) + 1)
+            got_rolls.append(secrets.randbelow(sides[len(got_rolls)]) + 1)
             so_far = list(got_rolls)
             if len(so_far) >= n_dice:
                 _dice_partial.pop(key, None)
@@ -6773,7 +6805,7 @@ def player_dice():
                         })
 
     mod_str  = (f"+{modifier}" if modifier > 0 else (str(modifier) if modifier < 0 else ""))
-    breakdown = f"[{', '.join(str(r) for r in (both or rolls))}]"
+    breakdown = f"[{', '.join(str(r) for r in both)}]" if both else _dice_breakdown(spec, rolls)
     if both is not None:
         breakdown += f" → keep {kept[0]} ({adv})"
     if modifier:
@@ -6824,11 +6856,12 @@ def dice_request():
     """DM-initiated dice request — broadcast to player phones (no persistence).
 
     Body: {"character": "Piper" | "any",
-           "spec": "1d20", "modifier": 5,
+           "spec": "1d20" (or "2d6+1d8"), "modifier": 5,
            "modifiers": {"Piper": 5, "Mira": 2}  (optional: each character's own bonus),
            "advantage": "normal" | "advantage" | "disadvantage",
            "label": "Stealth check"  (optional),
-           "dc": 15  (optional, informational)}
+           "dc": 15  (optional, informational),
+           "listen": true  (optional: the caller stops waiting when who must roll writes instead)}
 
     Phones bound to ?character=<name> match case-insensitively. "any" / ""
     targets every phone. No state stored — late-joining phones will not see
@@ -6853,8 +6886,10 @@ def dice_request():
     label     = re.sub(r"[`\\$]", "", str(data.get("label", ""))[:60]).strip()
     dc        = data.get("dc")
 
-    if not re.fullmatch(r"\d{1,2}d\d{1,3}", spec):
-        return jsonify({"error": "bad spec"}), 400
+    try:
+        _dice_sides(spec)
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
     if adv not in ("normal", "advantage", "disadvantage"):
         adv = "normal"
     modifier = max(-100, min(100, modifier))
@@ -6866,7 +6901,10 @@ def dice_request():
         except (TypeError, ValueError):
             return jsonify({"error": f"bad modifier for {who}"}), 400
 
-    request_id, trackable = _open_dice_request(chars, spec, modifier, adv, label, dc_val, modifiers)
+    listen = bool(data.get("listen"))
+    request_id, trackable = _open_dice_request(chars, spec, modifier, adv, label, dc_val, modifiers, listen)
+    if listen:
+        _check_auto_trigger()       # an action written just before the request must be read too
     return jsonify({
         "request_id": request_id,
         "pending": sorted(trackable),
@@ -6875,11 +6913,12 @@ def dice_request():
 
 
 def _open_dice_request(chars: list, spec: str, modifier: int, adv: str, label: str, dc_val,
-                       modifiers: Optional[dict] = None) -> tuple:
+                       modifiers: Optional[dict] = None, listen: bool = False) -> tuple:
     """Put a roll on the named players' screens; (request_id, the characters it waits for).
 
     `modifiers` ({lowercased name: bonus}) gives each character their own bonus
-    in a group roll; anyone not in it uses `modifier`."""
+    in a group roll; anyone not in it uses `modifier`. `listen`: what these
+    players write goes to the DM at once, without waiting for the others."""
     modifiers = modifiers or {}
     import time
     request_id = secrets.token_hex(6)
@@ -6891,7 +6930,7 @@ def _open_dice_request(chars: list, spec: str, modifier: int, adv: str, label: s
             _dice_pending[request_id] = {
                 "chars": set(trackable),
                 "meta": {"spec": spec, "modifier": modifier, "modifiers": modifiers, "advantage": adv,
-                         "label": label, "dc": dc_val},
+                         "label": label, "dc": dc_val, "listen": listen},
                 "started_at": time.time(),
             }
             _dice_results[request_id] = {"label": label, "dc": dc_val, "results": []}

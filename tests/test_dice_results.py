@@ -15,13 +15,18 @@ import importlib.util
 import io
 import json
 import pathlib
+import shutil
+import subprocess
 import sys
+import tempfile
 import threading
 import unittest
+from unittest import mock
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
 SKILL = REPO / "skills" / "dnd" if (REPO / "skills" / "dnd").is_dir() else REPO
 DISPLAY = SKILL / "display"
+NODE = shutil.which("node")
 sys.path.insert(0, str(DISPLAY))
 sys.path.insert(0, str(SKILL / "scripts"))
 
@@ -92,6 +97,55 @@ class ServerTests(unittest.TestCase):
         st = self.client.get(f"/dice-request/{rid}").get_json()
         self.assertEqual((st["complete"], st["results"]), (False, []))
 
+    def test_different_dice_in_one_roll(self):
+        self.assertEqual(self.mod._dice_sides("2d6+1d8"), [6, 6, 8])
+        for bad, why in (("2d6+4", "bad spec"), ("d6", "bad spec"), ("2d6+", "bad spec"), ("0d6", "out of range"),
+                         ("2d1", "out of range"), ("15d6+6d8", "out of range")):
+            with self.subTest(spec=bad):
+                for url in ("/dice-request", "/player-input/dice"):
+                    r = self.client.post(url, json={"character": "Berta", "spec": bad})
+                    self.assertEqual((r.status_code, r.get_json()["error"]), (400, why))
+        with mock.patch.object(self.mod.secrets, "randbelow", side_effect=lambda faces: faces - 1):
+            rid = self.request(characters=["Berta"], spec="2d6+1d8", modifier=4)
+            got = self.roll("Berta", rid, spec="2d6+1d8", modifier=4)
+            self.assertEqual((got["rolls"], got["subtotal"], got["total"]), ([6, 6, 8], 20, 24))
+            self.assertEqual(got["text"], "Berta rolls 2d6+1d8+4: [6, 6] + [8] +4 = 24")
+            # one die at a time: every tap throws the next die of the spec, with its own faces
+            rid = self.request(characters=["Berta"], spec="1d8+2d4")
+            taps = [self.roll("Berta", rid, spec="1d8+2d4", one_die=True) for _ in range(3)]
+        self.assertEqual([t.get("last") for t in taps[:2]], [8, 4])
+        self.assertEqual((taps[2]["rolls"], taps[2]["total"]), ([8, 4, 4], 16))
+        st = self.client.get(f"/dice-request/{rid}").get_json()
+        self.assertEqual((st["complete"], st["results"][0]["total"]), (True, 16))
+
+    def test_who_is_asked_to_roll_is_read_at_once_when_they_write(self):
+        mod = self.mod
+        queue = pathlib.Path(tempfile.mkdtemp()) / "queue"
+        self.addCleanup(shutil.rmtree, queue.parent, True)
+
+        def stage(who, ready=True):
+            mod._staged[who] = {"text": "no, altro", "ready": ready, "timestamp": 0}
+            mod._check_auto_trigger()
+
+        def read():
+            text = queue.read_text(encoding="utf-8") if queue.exists() else ""
+            queue.unlink(missing_ok=True)
+            return text
+        with mock.patch.object(mod, "QUEUE_FILE", str(queue)), mock.patch.object(mod, "_expected_count", 3), \
+                mock.patch.object(mod, "_autorun_threshold", None), mock.patch.object(mod, "_in_combat", lambda: False), \
+                mock.patch.dict(mod._staged, clear=True), mock.patch.dict(mod._dice_pending, clear=True):
+            self.request(characters=["Lyra"])                      # nobody listens: the party is waited for as always
+            stage("Lyra")
+            self.assertEqual(read(), "")
+            self.request(characters=["lyra"], listen=True)         # what she had already written goes out now
+            self.assertEqual(read(), "[Lyra]: no, altro")
+            stage("Ajeje")                                         # not asked for anything
+            stage("Lyra", ready=False)                             # still writing
+            self.assertEqual(read(), "")
+            stage("Lyra")
+            self.assertEqual(read(), "[Lyra]: no, altro")
+            self.assertEqual(list(mod._staged), ["Ajeje"])
+
     def test_old_requests_are_forgotten(self):
         first = self.request(characters=["Ajeje"])
         for _ in range(self.mod._DICE_RESULTS_MAX):
@@ -113,8 +167,16 @@ class FormatTests(unittest.TestCase):
         self.assertEqual(f(adv), "Ajeje: 23 (1d20+3: [20, 4] keep 20 (advantage) +3) — natural 20")
         dmg = {"character": "Lyra", "spec": "2d6", "modifier": 0, "rolls": [1, 5], "kept": [1, 5], "both": None, "total": 6, "natural": None}
         self.assertEqual(f(dmg, None, "Danno"), "Lyra: 6 (2d6: [1, 5]) — Danno")
+        mixed = dict(dmg, spec="2d6+1d8", modifier=4, rolls=[1, 5, 7], total=17)
+        self.assertEqual(f(mixed, None, "Danno"), "Lyra: 17 (2d6+1d8+4: [1, 5] + [7] +4) — Danno")
         low = dict(r, rolls=[1], kept=[1], total=4, natural=1)
         self.assertEqual(f(low, 10), "Ajeje: 4 (1d20+3: [1] +3) — natural 1 — DC 10: failure")
+
+    def test_the_spec_is_only_dice(self):
+        self.assertEqual([self.send._normal_spec(s) for s in ("d20", "2D6 + d8", "4d6")], ["1d20", "2d6+1d8", "4d6"])
+        for bad in ("2d6+4", "2d6-1d4", "sei", ""):
+            with self.subTest(spec=bad), self.assertRaises(ValueError):
+                self.send._normal_spec(bad)
 
     def test_the_results_go_to_stdout(self):
         out = io.StringIO()
@@ -142,7 +204,7 @@ class TimeoutTests(unittest.TestCase):
 
             def do_POST(self):
                 outer.calls.append("POST")
-                self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                outer.body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)))
                 self.answer({"request_id": "abc", "pending": ["Ajeje", "Lyra"], "complete": False})
 
             def do_GET(self):
@@ -163,13 +225,17 @@ class TimeoutTests(unittest.TestCase):
         self.addCleanup(self.server.shutdown)
         self.send.DICE_REQ_URL = f"http://127.0.0.1:{self.server.server_address[1]}/dice-request"
         self.send._read_token = lambda: ""
+        box = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, box, True)
+        self.queue, self.inbox = box / "queue", box / "inbox"
+        self.send.QUEUE_FILE, self.send.INBOX_FILE = str(self.queue), str(self.inbox)
 
-    def wait(self, last_moment=()):
+    def wait(self, last_moment=(), extra=(), complete=False):
         roll = {"spec": "1d20", "modifier": 0, "rolls": [11], "kept": [11], "both": None, "total": 11, "natural": 11}
-        self.state = {"complete": False, "pending": ["Lyra"], "results": [{"character": "Ajeje", **roll}]}
+        self.state = {"complete": complete, "pending": [] if complete else ["Lyra"], "results": [{"character": "Ajeje", **roll}]}
         self.last_moment = [{"character": who, **roll} for who in last_moment]
         out, err, code = io.StringIO(), io.StringIO(), 0
-        argv, sys.argv = sys.argv, ["send.py", "--dice-request", "--character", "Ajeje,Lyra", "--wait", "--wait-timeout", "1"]
+        argv, sys.argv = sys.argv, ["send.py", "--dice-request", "--character", "Ajeje,Lyra", "--wait", "--wait-timeout", "1", *extra]
         try:
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
                 self.send.main()
@@ -191,6 +257,46 @@ class TimeoutTests(unittest.TestCase):
         self.assertFalse(code)
         self.assertIn("Lyra: 11", out)
         self.assertNotIn("still pending", err)
+
+    def test_who_writes_instead_of_rolling_ends_the_wait(self):
+        for what in ("action", "secret note"):
+            with self.subTest(what):
+                if what == "action":
+                    self.queue.write_text("[Ajeje]: aspetto\n[Lyra]: palla di fuoco invece", encoding="utf-8")
+                else:
+                    self.queue.unlink()
+                    self.inbox.write_text(json.dumps([{"from": "lyra", "text": "posso cambiare?"}]), encoding="utf-8")
+                self.calls.clear()
+                code, out, err = self.wait()
+                self.assertEqual(code, 3)
+                self.assertTrue(self.body["listen"])
+                self.assertIn("DELETE /dice-request/abc", self.calls)
+                self.assertIn("Ajeje: 11", out)                         # what did arrive is not lost
+                self.assertIn("wrote instead of rolling — still to roll: Lyra. The request is closed", err)
+                self.assertTrue(self.queue.exists() or self.inbox.exists())     # the message is still there to be read
+
+    def test_a_message_from_someone_else_does_not_stop_the_roll(self):
+        self.queue.write_text("[Ajeje]: aspetto", encoding="utf-8")     # Ajeje has rolled already
+        self.assertEqual(self.wait()[0], 2)
+        code, out, err = self.wait(complete=True)
+        self.assertFalse(code)
+        self.assertIn("Ajeje wrote meanwhile", err)
+
+    def test_the_wait_can_be_told_to_ignore_messages(self):
+        self.queue.write_text("[Lyra]: un attimo", encoding="utf-8")
+        code, out, err = self.wait(extra=["--ignore-messages"])
+        self.assertEqual((code, "listen" in self.body), (2, False))
+
+
+@unittest.skipUnless(NODE, "node is not installed")
+class PadTests(unittest.TestCase):
+    def test_the_pad_knows_the_faces_of_every_die(self):
+        page = (DISPLAY / "templates" / "index.html").read_text(encoding="utf-8")
+        js = page[page.index("function _diceFaces("):page.index("// ── end dice faces ──")]
+        specs = ["1d20", "2d6+1d8", "2d6+4", "15d6+6d8"]
+        out = subprocess.run([NODE, "-e", js + f"console.log(JSON.stringify({json.dumps(specs)}.map(_diceFaces)))"],
+                             capture_output=True, text=True, encoding="utf-8", check=True).stdout
+        self.assertEqual(json.loads(out), [[20], [6, 6, 8], [], []])
 
 
 if __name__ == "__main__":

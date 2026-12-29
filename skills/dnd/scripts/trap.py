@@ -581,7 +581,7 @@ def ask_roll(character: str, modifier: int, label: str, dc=None, advantage: str 
     `dc` is shown on the phone: None keeps it for the DM (a search must not say there is something to find)."""
     cmd = [sys.executable, _display("send.py"), "--dice-request", "--character", character, "--spec", "1d20",
            "--modifier", str(modifier), "--label", label, "--advantage", advantage,
-           "--wait", "--wait-timeout", str(timeout)] + (["--dc", str(dc)] if dc is not None else [])
+           "--wait", "--ignore-messages", "--wait-timeout", str(timeout)] + (["--dc", str(dc)] if dc is not None else [])
     try:
         r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", timeout=timeout + 15,
                            env=dict(os.environ, PYTHONUTF8="1"))
@@ -599,7 +599,8 @@ def ask_rolls(requests: list, timeout: int = 180) -> dict:
     procs = {}
     for character, modifier, label, dc in requests:
         cmd = [sys.executable, _display("send.py"), "--dice-request", "--character", character, "--spec", "1d20",
-               "--modifier", str(modifier), "--label", label, "--dc", str(dc), "--wait", "--wait-timeout", str(timeout)]
+               "--modifier", str(modifier), "--label", label, "--dc", str(dc), "--wait", "--ignore-messages",
+               "--wait-timeout", str(timeout)]
         try:
             procs[character] = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
                                                 encoding="utf-8", env=dict(os.environ, PYTHONUTF8="1"))

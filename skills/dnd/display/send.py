@@ -87,6 +87,8 @@ STATS_URL   = f"{BASE_URL}/stats"
 HEALTH_URL  = f"{BASE_URL}/health"
 DICE_REQ_URL = f"{BASE_URL}/dice-request"
 TOKEN_FILE  = rt(".token")
+QUEUE_FILE  = rt(".input_queue")          # the players' actions the DM has not read yet
+INBOX_FILE  = rt("whisper_inbox.json")    # and their secret notes
 TIMEOUT     = 8.0
 RETRIES     = 1                # one retry on timeout/connection error
 CHUNK_LIMIT = 3500             # paragraph-split text bodies above this many chars
@@ -308,14 +310,30 @@ def _split_paragraphs(text: str, limit: int = CHUNK_LIMIT) -> list:
 _DURATION_RE = re.compile(r"^(\d+)\s*([rmh])$", re.IGNORECASE)
 
 
+def _normal_spec(text: str) -> str:
+    """'2d6 + d8' → '2d6+1d8', as the display wants it. ValueError when it is not only dice."""
+    spec = re.sub(r"(?<!\d)d", "1d", re.sub(r"\s+", "", str(text)).lower())
+    if not re.fullmatch(r"\d{1,2}d\d{1,3}(\+\d{1,2}d\d{1,3})*", spec):
+        raise ValueError(spec)
+    return spec
+
+
+def _rolled_dice(spec: str, dice: list) -> str:
+    """'[3, 5]', or '[3, 5] + [7]' for a 2d6+1d8."""
+    out, at = [], 0
+    for n in [int(t.split("d")[0]) for t in spec.split("+")] if "+" in spec else [len(dice)]:
+        out.append("[" + ", ".join(str(d) for d in dice[at:at + n]) + "]")
+        at += n
+    return " + ".join(out)
+
+
 def _format_roll_result(result: dict, dc=None, label: str = "") -> str:
     """One line for the DM: who rolled what, the dice, and against the DC.
 
     'Ajeje: 17 (1d20+3: [14] +3) — Stealth — DC 15: success'."""
     mod = int(result.get("modifier") or 0)
     spec = str(result.get("spec") or "")
-    dice = result.get("both") or result.get("rolls") or []
-    detail = "[" + ", ".join(str(d) for d in dice) + "]"
+    detail = _rolled_dice(spec, result.get("both") or result.get("rolls") or [])
     if result.get("both"):
         detail += f" keep {(result.get('kept') or ['?'])[0]} ({result.get('advantage')})"
     if mod:
@@ -340,6 +358,22 @@ def _still_missing(asked: list, st: dict) -> list:
     seen = {str(r.get("character", "")).lower() for r in st.get("results") or []}
     seen |= {str(h).lower() for h in st.get("helping") or []}
     return [c for c in asked if c.lower() not in seen]
+
+
+def _unread_writers() -> list:
+    """The characters whose action or secret note the DM has not read yet (nothing is taken from the queue)."""
+    names = []
+    try:
+        with open(QUEUE_FILE, encoding="utf-8") as f:
+            names += re.findall(r"^\[([^\[\]]+)\]: ", f.read(), re.M)
+    except OSError:
+        pass
+    try:
+        with open(INBOX_FILE, encoding="utf-8") as f:
+            names += [str(n.get("from", "")) for n in json.load(f) if isinstance(n, dict)]
+    except (OSError, ValueError, TypeError):
+        pass
+    return list(dict.fromkeys(n for n in names if n))
 
 
 def _print_roll_results(status: dict) -> None:
@@ -568,8 +602,9 @@ def main() -> None:
              'Combine with --character / --spec / --modifier / --advantage / --label / --dc.')
     parser.add_argument("--character", metavar="NAME",
         help='Target character for --dice-request. Use "any" or omit to target every phone.')
-    parser.add_argument("--spec", metavar="NdM", default="1d20",
-        help='Dice spec for --dice-request (default 1d20). Examples: 1d20, 2d6, 1d100.')
+    parser.add_argument("--spec", metavar="NdM[+NdM]", default="1d20",
+        help='Dice spec for --dice-request (default 1d20). Examples: 1d20, 2d6, 1d100, and '
+             'different dice in one roll: 2d6+1d8. A flat bonus goes in --modifier.')
     parser.add_argument("--modifier", default="0", metavar="N",
         help='Modifier to apply on the phone (default 0). May be negative. For a group roll '
              'with different bonuses: "Berta:5,Finocchio:+3" (each character their own; '
@@ -588,7 +623,11 @@ def main() -> None:
         help='With --dice-request: block until every prescribed character has rolled '
              '(polls /dice-request/<id>), then print each result on stdout, one line per '
              'character ("Ajeje: 17 (1d20+3: [14] +3) — Stealth — DC 15: success"). '
-             'On timeout prints the rolls that did arrive, closes the request and exits non-zero.')
+             'On timeout prints the rolls that did arrive, closes the request and exits 2. When '
+             'someone it waits for writes an action or a secret note instead of rolling, it closes '
+             'the request at once and exits 3: read it with check_input.py.')
+    parser.add_argument("--ignore-messages", action="store_true",
+        help='With --wait: keep waiting for the roll even if that player writes something.')
     parser.add_argument("--wait-timeout", type=int, default=120, metavar="SECONDS",
         help='Timeout for --wait (default 120s). On timeout, closes the request, prints '
              'who did not roll to stderr and exits 2.')
@@ -701,15 +740,23 @@ def main() -> None:
         if _strangers:
             print(f"send.py: --modifier names {', '.join(_strangers)}, who is not in --character", file=sys.stderr)
             sys.exit(1)
+        try:
+            _spec = _normal_spec(args.spec)
+        except ValueError:
+            print(f"send.py: --spec is dice only, like 1d20, 4d6 or 2d6+1d8 — not {args.spec!r} "
+                  "(a flat bonus goes in --modifier)", file=sys.stderr)
+            sys.exit(1)
+        listen = args.wait and not args.ignore_messages
         body = {
             "characters": chars,
-            "spec": args.spec,
+            "spec": _spec,
             "modifier": _mod_base,
             "modifiers": _mod_own,
             "advantage": args.advantage,
         }
         if args.label: body["label"] = args.label
         if args.dc is not None: body["dc"] = args.dc
+        if listen: body["listen"] = True
         _token = _read_token()
 
         # Direct urllib call (rather than _post) because we need the JSON response body.
@@ -744,6 +791,7 @@ def main() -> None:
                 deadline = time.time() + max(1, args.wait_timeout)
                 last_pending: list = list(pending)
                 st: dict = {}
+                wrote: list = []        # who we wait for and wrote instead of rolling
                 print(f"send.py: waiting for rolls from: {', '.join(pending)}", file=sys.stderr)
                 while time.time() < deadline:
                     try:
@@ -757,14 +805,25 @@ def main() -> None:
                     if st.get("complete"):
                         print(f"send.py: all rolls received.", file=sys.stderr)
                         _print_roll_results(st)
+                        others = _unread_writers() if listen else []
+                        if others:
+                            print(f"send.py: {', '.join(others)} wrote meanwhile — read it with check_input.py.",
+                                  file=sys.stderr)
                         break
                     remaining = st.get("pending") or []
                     if remaining != last_pending:
                         print(f"send.py: still waiting on: {', '.join(remaining)}", file=sys.stderr)
                         last_pending = list(remaining)
+                    if listen:
+                        waited = {c.lower() for c in remaining}
+                        wrote = [w for w in _unread_writers() if w.lower() in waited]
+                        if wrote:
+                            break
                     time.sleep(0.5)
-                else:
-                    # Nobody waits for it any more: close it, or the phone stays on a roll
+                if not st.get("complete"):
+                    # Time is up, or a player wrote instead of rolling (they may want another
+                    # action altogether). Nobody waits for the roll any more:
+                    # close it, or the phone stays on a roll
                     # whose answer goes nowhere and the next request to that player jams.
                     # Then read it once more — a roll may have landed at the last moment.
                     closed = False
@@ -779,6 +838,12 @@ def main() -> None:
                         print(f"send.py: closing the request: {e}", file=sys.stderr)
                     _print_roll_results(st)     # what did arrive is still worth having
                     missing = _still_missing(pending, st)
+                    if missing and wrote:
+                        print(f"send.py: {', '.join(wrote)} wrote instead of rolling — still to roll: {', '.join(missing)}. "
+                              + ("The request is closed" if closed else "The request could not be closed")
+                              + ": read the message with check_input.py, then ask again if the roll still stands.",
+                              file=sys.stderr)
+                        sys.exit(3)
                     if missing:
                         print(f"send.py: timeout after {args.wait_timeout}s — still pending: {', '.join(missing)}"
                               + (". The request is closed: ask again, or out loud." if closed else ""), file=sys.stderr)

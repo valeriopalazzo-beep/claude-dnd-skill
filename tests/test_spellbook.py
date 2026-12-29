@@ -103,6 +103,21 @@ class CastingTests(unittest.TestCase):
             with self.assertRaises(sb.SpellError):
                 sb.cast(SHEET, spell, level)
 
+    def test_a_warlock_casts_with_the_pact_slot_without_saying_so(self):
+        pact = SHEET.replace("| 1st | 3 | 1 |\n| 2nd | 2 | 0 |", "| 4th | 2 | 0 |")
+        text, done = sb.cast(pact, "cura ferite")
+        self.assertEqual((done["slot"], done["left"], sb.read_slots(text)), (4, 1, {4: {"max": 2, "used": 1}}))
+        text, done = sb.cast(sb.cast(pact, "frantumare")[0], "frantumare")
+        with self.assertRaisesRegex(sb.SpellError, "no 4th-level slot left"):
+            sb.cast(text, "frantumare")
+        # an empty row is no slot at all; a level that is only used up never slides to a higher one
+        self.assertEqual(sb.cast(pact.replace("| 4th", "| 1st | 0 | 0 |\n| 4th"), "cura ferite")[1]["slot"], 4)
+        with self.assertRaisesRegex(sb.SpellError, "no 1st-level slot left"):
+            sb.cast(SHEET.replace("| 1st | 3 | 1 |", "| 1st | 3 | 3 |"), "cura ferite")
+        # a level said out loud is the one used
+        with self.assertRaisesRegex(sb.SpellError, "no 1st-level slot left"):
+            sb.cast(pact, "cura ferite", level=1)
+
     def test_a_cantrip_costs_nothing_and_concentration_is_reported(self):
         new, done = sb.cast(SHEET, "luci danzanti")
         self.assertEqual((new, done["slot"], done["level"], done["concentration"]), (SHEET, 0, 0, True))

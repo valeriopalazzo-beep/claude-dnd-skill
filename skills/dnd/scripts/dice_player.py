@@ -121,9 +121,9 @@ def _find_resolved_roll(character: str, spec: str, since_ts: float) -> "dict | N
         return None
     # We can't compare timestamps because text_log entries don't carry them —
     # scan from newest backward and pick the first match.
-    needle = f"{character} rolls {spec}"
+    needle = re.compile(re.escape(f"{character} rolls {spec}") + r"([+-]\d+)?:")    # not "2d6+1d8" for a 2d6
     for entry in reversed(log):
-        if entry.get("dice") and entry.get("text", "").startswith(needle):
+        if entry.get("dice") and needle.match(entry.get("text", "")):
             return entry
     return None
 
